@@ -104,6 +104,7 @@
             <button type="button" id="tab-flow" role="tab" aria-selected="false">Google Flow Reel</button>
             <button type="button" id="tab-li" role="tab" aria-selected="false">LinkedIn</button>
             <button type="button" id="tab-x" role="tab" aria-selected="false">X Thread</button>
+            <button type="button" id="tab-performance" role="tab" aria-selected="false">Performance</button>
           </div>
 
           <div class="tabpanels-stack">
@@ -228,6 +229,91 @@
                   </div>
                   <div class="thumb-strip" id="x-thumb-strip"></div>
                 </article>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="tab-performance" hidden="until-found">
+              <div class="panel-body performance-grid">
+                <article class="social-doc-card performance-entry-card" aria-label="Record post performance">
+                  <div class="performance-intro">
+                    <h3>Post performance</h3>
+                    <p>Enter aggregate metrics from Instagram Insights or TikTok analytics. Save 24-hour and 7-day checkpoints separately.</p>
+                  </div>
+                  <form id="performance-form" class="performance-form">
+                    <div class="performance-select-row">
+                      <label class="control-field">
+                        <span>Platform</span>
+                        <select id="performance-platform" name="platform">
+                          <option value="instagram">Instagram</option>
+                          <option value="tiktok">TikTok</option>
+                        </select>
+                      </label>
+                      <label class="control-field">
+                        <span>Checkpoint</span>
+                        <select id="performance-window" name="window">
+                          <option value="24h">24 hours</option>
+                          <option value="7d">7 days</option>
+                        </select>
+                      </label>
+                      <label class="control-field">
+                        <span>Cover hook style</span>
+                        <select id="performance-hook" name="hookStyle">
+                          <option value="">Choose if known</option>
+                          <option value="artifact-mystery">Artifact mystery</option>
+                          <option value="constraint-first">Constraint first</option>
+                          <option value="counterintuitive">Counterintuitive fact</option>
+                          <option value="design-lesson">Design lesson</option>
+                          <option value="other">Other</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div class="performance-metrics-grid">
+                      <label class="control-field">
+                        <span id="performance-reach-label">Reach</span>
+                        <input id="performance-reach" name="reach" type="number" min="0" step="1" required inputmode="numeric">
+                      </label>
+                      <label class="control-field">
+                        <span>Likes</span>
+                        <input name="likes" type="number" min="0" step="1" inputmode="numeric">
+                      </label>
+                      <label class="control-field">
+                        <span>Comments</span>
+                        <input name="comments" type="number" min="0" step="1" inputmode="numeric">
+                      </label>
+                      <label class="control-field">
+                        <span id="performance-saves-label">Saves</span>
+                        <input name="saves" type="number" min="0" step="1" inputmode="numeric">
+                      </label>
+                      <label class="control-field">
+                        <span>Shares</span>
+                        <input name="shares" type="number" min="0" step="1" inputmode="numeric">
+                      </label>
+                      <label class="control-field">
+                        <span>Profile visits</span>
+                        <input name="profileVisits" type="number" min="0" step="1" inputmode="numeric">
+                      </label>
+                      <label class="control-field">
+                        <span>Follows</span>
+                        <input name="follows" type="number" min="0" step="1" inputmode="numeric">
+                      </label>
+                    </div>
+                    <label class="control-field">
+                      <span>Notes (optional)</span>
+                      <textarea id="performance-notes" name="notes" rows="2" maxlength="500" placeholder="Context for this checkpoint"></textarea>
+                    </label>
+                    <div class="performance-form-footer">
+                      <p class="performance-helper">Saving again replaces this platform/checkpoint entry; 24-hour and 7-day data stay separate.</p>
+                      <button type="submit" class="btn btn-primary" id="save-performance-btn">Save metrics</button>
+                    </div>
+                    <p class="performance-feedback" id="performance-feedback" role="status" aria-live="polite"></p>
+                  </form>
+                </article>
+                <aside class="social-doc-card performance-summary-card" aria-label="Performance summary">
+                  <h3>What’s working</h3>
+                  <p id="performance-insights" class="performance-insights"></p>
+                  <h3>Saved checkpoints</h3>
+                  <div id="performance-snapshots" class="performance-snapshots"></div>
+                </aside>
               </div>
             </div>
           </div>

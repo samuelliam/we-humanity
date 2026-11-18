@@ -31,6 +31,16 @@ const musicListEl = document.getElementById('music-list');
 const flowScenesListEl = document.getElementById('flow-scenes-list');
 const copyAllFlowScenesBtn = document.getElementById('copy-all-flow-scenes-btn');
 const creditsListEl = document.getElementById('credits-list');
+const performanceFormEl = document.getElementById('performance-form');
+const performancePlatformEl = document.getElementById('performance-platform');
+const performanceWindowEl = document.getElementById('performance-window');
+const performanceHookEl = document.getElementById('performance-hook');
+const performanceReachLabelEl = document.getElementById('performance-reach-label');
+const performanceSavesLabelEl = document.getElementById('performance-saves-label');
+const performanceFeedbackEl = document.getElementById('performance-feedback');
+const performanceSnapshotsEl = document.getElementById('performance-snapshots');
+const performanceInsightsEl = document.getElementById('performance-insights');
+const savePerformanceBtn = document.getElementById('save-performance-btn');
 const liThumbStripEl = document.getElementById('li-thumb-strip');
 const xThumbStripEl = document.getElementById('x-thumb-strip');
 
@@ -514,15 +524,177 @@ function renderStoryList() {
   }
 }
 
+const performanceHookLabels = {
+  'artifact-mystery': 'Artifact mystery',
+  'constraint-first': 'Constraint first',
+  counterintuitive: 'Counterintuitive fact',
+  'design-lesson': 'Design lesson',
+  other: 'Other',
+};
+
+function formatMetricCount(value) {
+  return Number.isFinite(value) ? new Intl.NumberFormat().format(value) : '—';
+}
+
+function formatMetricRate(count, reach) {
+  if (!Number.isFinite(count) || !Number.isFinite(reach) || reach <= 0) return '—';
+  return `${((count / reach) * 100).toFixed(1)}%`;
+}
+
+function medianValue(values) {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function renderPerformancePanel(story) {
+  if (!performanceFormEl) return;
+  const platform = performancePlatformEl.value || 'instagram';
+  const captureWindow = performanceWindowEl.value || '24h';
+  const snapshots = Array.isArray(story?.performanceSnapshots) ? story.performanceSnapshots : [];
+  const current = snapshots.find((item) => item.platform === platform && item.window === captureWindow) || null;
+  const setMetric = (name, value) => {
+    const input = performanceFormEl.elements.namedItem(name);
+    if (input) input.value = value === null || value === undefined ? '' : String(value);
+  };
+
+  performanceReachLabelEl.textContent = platform === 'tiktok' ? 'Video views' : 'Reach';
+  performanceSavesLabelEl.textContent = platform === 'tiktok' ? 'Favorites / saves' : 'Saves';
+  performanceFormEl.querySelectorAll('input, select, textarea, button[type="submit"]').forEach((el) => {
+    el.disabled = !story;
+  });
+  setMetric('reach', current?.reach);
+  for (const name of ['likes', 'comments', 'saves', 'shares', 'profileVisits', 'follows']) {
+    setMetric(name, current?.[name]);
+  }
+  performanceHookEl.value = current?.hookStyle || '';
+  performanceFormEl.elements.namedItem('notes').value = current?.notes || '';
+  savePerformanceBtn.textContent = current ? 'Update snapshot' : 'Save metrics';
+  if (!performanceFeedbackEl.dataset.error) performanceFeedbackEl.textContent = '';
+
+  performanceSnapshotsEl.replaceChildren();
+  const orderedSnapshots = [...snapshots].sort((a, b) => {
+    const platformOrder = { instagram: 0, tiktok: 1 };
+    return (platformOrder[a.platform] - platformOrder[b.platform]) || (a.window === '24h' ? -1 : 1);
+  });
+  if (!orderedSnapshots.length) {
+    const empty = document.createElement('p');
+    empty.className = 'performance-insights';
+    empty.textContent = 'No checkpoints recorded for this story yet.';
+    performanceSnapshotsEl.appendChild(empty);
+  }
+  for (const item of orderedSnapshots) {
+    const card = document.createElement('article');
+    card.className = 'performance-snapshot';
+    const header = document.createElement('header');
+    const title = document.createElement('strong');
+    title.textContent = `${item.platform === 'tiktok' ? 'TikTok' : 'Instagram'} · ${item.window === '24h' ? '24 hours' : '7 days'}`;
+    const time = document.createElement('time');
+    time.textContent = formatTime(item.updatedAt || item.capturedAt);
+    header.append(title, time);
+    card.appendChild(header);
+
+    const metrics = document.createElement('dl');
+    metrics.className = 'performance-metric-list';
+    const reachLabel = item.platform === 'tiktok' ? 'Views' : 'Reach';
+    const savesLabel = item.platform === 'tiktok' ? 'Favorites' : 'Saves';
+    const values = [
+      [reachLabel, formatMetricCount(item.reach)],
+      ['Likes', formatMetricCount(item.likes)],
+      ['Comments', formatMetricCount(item.comments)],
+      [savesLabel, `${formatMetricCount(item.saves)} · ${formatMetricRate(item.saves, item.reach)}`],
+      ['Shares', `${formatMetricCount(item.shares)} · ${formatMetricRate(item.shares, item.reach)}`],
+      ['Follows', `${formatMetricCount(item.follows)} · ${formatMetricRate(item.follows, item.reach)}`],
+    ];
+    for (const [label, value] of values) {
+      const pair = document.createElement('div');
+      const dt = document.createElement('dt');
+      dt.textContent = label;
+      const dd = document.createElement('dd');
+      dd.textContent = value;
+      pair.append(dt, dd);
+      metrics.appendChild(pair);
+    }
+    card.appendChild(metrics);
+    if (item.hookStyle) {
+      const hook = document.createElement('p');
+      hook.className = 'performance-snapshot-note';
+      hook.textContent = `Hook: ${performanceHookLabels[item.hookStyle] || item.hookStyle}`;
+      card.appendChild(hook);
+    }
+    if (item.notes) {
+      const note = document.createElement('p');
+      note.className = 'performance-snapshot-note';
+      note.textContent = item.notes;
+      card.appendChild(note);
+    }
+    performanceSnapshotsEl.appendChild(card);
+  }
+
+  const observations = stories.flatMap((item) => {
+    const snapshot = (item.performanceSnapshots || []).find((entry) =>
+      entry.platform === platform && entry.window === captureWindow && Number(entry.reach) > 0
+    );
+    return snapshot ? [{ story: item, snapshot }] : [];
+  });
+  if (observations.length < 3) {
+    performanceInsightsEl.textContent = `${observations.length} post${observations.length === 1 ? '' : 's'} with this checkpoint recorded. Add metrics for at least 3 posts before drawing performance conclusions.`;
+    return;
+  }
+
+  const saveRates = observations.filter(({ snapshot }) => Number.isFinite(snapshot.saves)).map(({ snapshot }) => snapshot.saves / snapshot.reach);
+  const shareRates = observations.filter(({ snapshot }) => Number.isFinite(snapshot.shares)).map(({ snapshot }) => snapshot.shares / snapshot.reach);
+  const insightParts = [`${observations.length} posts`];
+  if (saveRates.length) insightParts.push(`median save rate ${formatMetricRate(medianValue(saveRates), 1)}`);
+  if (shareRates.length) insightParts.push(`median share rate ${formatMetricRate(medianValue(shareRates), 1)}`);
+
+  const hookGroups = new Map();
+  const pillarGroups = new Map();
+  for (const { story, snapshot } of observations) {
+    const hook = snapshot.hookStyle;
+    const counts = [snapshot.saves, snapshot.shares]
+      .filter(Number.isFinite)
+    if (!counts.length) continue;
+    const rate = counts.reduce((sum, count) => sum + count, 0) / snapshot.reach;
+    if (hook) {
+      if (!hookGroups.has(hook)) hookGroups.set(hook, []);
+      hookGroups.get(hook).push(rate);
+    }
+    if (story?.pillar) {
+      if (!pillarGroups.has(story.pillar)) pillarGroups.set(story.pillar, []);
+      pillarGroups.get(story.pillar).push(rate);
+    }
+  }
+  const hookLeaders = [...hookGroups.entries()]
+    .filter(([, rates]) => rates.length >= 3)
+    .map(([hook, rates]) => ({ label: `cover hook: ${performanceHookLabels[hook] || hook}`, rate: medianValue(rates), count: rates.length }))
+    .sort((a, b) => b.rate - a.rate);
+  const pillarLeaders = [...pillarGroups.entries()]
+    .filter(([, rates]) => rates.length >= 3)
+    .map(([pillar, rates]) => ({ label: `pillar: ${pillar}`, rate: medianValue(rates), count: rates.length }))
+    .sort((a, b) => b.rate - a.rate);
+  const leaders = [...hookLeaders, ...pillarLeaders].sort((a, b) => b.rate - a.rate);
+  if (leaders.length) {
+    const leader = leaders[0];
+    insightParts.push(`strongest ${leader.label} signal (n=${leader.count})`);
+  } else {
+    insightParts.push('tag a hook style on 3 posts to compare cover approaches');
+  }
+  performanceInsightsEl.textContent = `${insightParts.join(' · ')}. Descriptive only; use as a guide, not a rule.`;
+}
+
 function renderSelectedStory() {
   const story = stories.find((s) => s.storyId === selectedStoryId) || stories[0];
   if (!story) {
     emptyStateEl.hidden = false;
     previewContainerEl.hidden = true;
+    renderPerformancePanel(null);
     return;
   }
   emptyStateEl.hidden = true;
   previewContainerEl.hidden = false;
+  renderPerformancePanel(story);
 
   storyPillarEl.textContent = story.pillar || 'WE, HUMANITY';
   storyTitleEl.textContent = story.title;
@@ -980,6 +1152,79 @@ async function stopPipeline() {
     stopPipelineBtn.textContent = 'Stop Run';
   }
   await loadAll();
+}
+
+function clearPerformanceFeedback() {
+  if (!performanceFeedbackEl) return;
+  performanceFeedbackEl.textContent = '';
+  performanceFeedbackEl.dataset.error = 'false';
+}
+
+if (performancePlatformEl) {
+  performancePlatformEl.addEventListener('change', () => {
+    clearPerformanceFeedback();
+    renderPerformancePanel(stories.find((story) => story.storyId === selectedStoryId) || stories[0] || null);
+  });
+}
+
+if (performanceWindowEl) {
+  performanceWindowEl.addEventListener('change', () => {
+    clearPerformanceFeedback();
+    renderPerformancePanel(stories.find((story) => story.storyId === selectedStoryId) || stories[0] || null);
+  });
+}
+
+if (performanceFormEl) {
+  performanceFormEl.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!selectedStoryId) return;
+    clearPerformanceFeedback();
+    const payload = Object.fromEntries(new FormData(performanceFormEl).entries());
+    for (const field of ['reach', 'likes', 'comments', 'saves', 'shares', 'profileVisits', 'follows']) {
+      const raw = payload[field];
+      if (raw === '' || raw === undefined) {
+        payload[field] = null;
+        continue;
+      }
+      const value = Number(raw);
+      if (!Number.isSafeInteger(value) || value < 0) {
+        performanceFeedbackEl.textContent = `${field} must be a non-negative whole number.`;
+        performanceFeedbackEl.dataset.error = 'true';
+        return;
+      }
+      payload[field] = value;
+    }
+    if (payload.reach === null) {
+      performanceFeedbackEl.textContent = 'Enter reach (Instagram) or video views (TikTok) to calculate rates.';
+      performanceFeedbackEl.dataset.error = 'true';
+      return;
+    }
+
+    savePerformanceBtn.disabled = true;
+    savePerformanceBtn.textContent = 'Saving…';
+    try {
+      const res = await fetch(`/api/stories/${encodeURIComponent(selectedStoryId)}/performance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not save performance metrics.');
+      await loadAll();
+      performanceFeedbackEl.textContent = `${payload.platform === 'tiktok' ? 'TikTok' : 'Instagram'} ${payload.window} checkpoint saved.`;
+      performanceFeedbackEl.dataset.error = 'false';
+    } catch (err) {
+      performanceFeedbackEl.textContent = err.message || 'Could not save performance metrics.';
+      performanceFeedbackEl.dataset.error = 'true';
+    } finally {
+      savePerformanceBtn.disabled = false;
+      const story = stories.find((item) => item.storyId === selectedStoryId);
+      const exists = (story?.performanceSnapshots || []).some((item) =>
+        item.platform === performancePlatformEl.value && item.window === performanceWindowEl.value
+      );
+      savePerformanceBtn.textContent = exists ? 'Update snapshot' : 'Save metrics';
+    }
+  });
 }
 
 if (stopPipelineBtn) {

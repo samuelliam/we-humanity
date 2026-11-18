@@ -159,3 +159,15 @@ assert.ok(studioServer.includes('timeout: 45 * 60 * 1000'), 'long workflows must
 assert.ok(studioApp.includes("s.state === 'stalled'") && studioApp.includes("const stateKey = stalled ? 'stalled'"), 'Studio must recognize and render a stalled stage state');
 assert.ok(studioApp.includes('Inspect execution ${data.recovery.executionId} in n8n'), 'Studio must point failed runs to n8n recovery');
 console.log('Pipeline health and recovery checks passed.');
+
+// Manual performance snapshots feed only sufficiently sized 7-day aggregates into WF1.
+const wf1 = JSON.parse(fs.readFileSync(path.join(__dirname, 'n8n', 'WF1-research-story-backlog.json'), 'utf8'));
+const wf1DiscoveryCode = wf1.nodes.find((node) => node.name === 'Build Discovery Prompt').parameters.jsCode;
+assert.ok(studioServer.includes('performanceSnapshots'), 'stories must expose saved performance snapshots');
+assert.ok(studioServer.includes('/performance$/'), 'Studio must provide a per-story performance endpoint');
+assert.ok(studioServer.includes('observations.length < 3'), 'WF1 performance signals must require at least 3 posts');
+assert.ok(studioServer.includes("item.window === '7d'"), 'WF1 must use the 7-day checkpoint for learning');
+assert.ok(wf1DiscoveryCode.includes('runOpts.performanceContext'), 'WF1 must read the Studio performance context');
+assert.ok(wf1DiscoveryCode.includes('performanceContext,'), 'WF1 prompt must receive aggregate performance context');
+assert.ok(studioApp.includes('/performance`'), 'Studio must save snapshots through the performance endpoint');
+console.log('Post-performance feedback checks passed.');

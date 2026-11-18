@@ -379,6 +379,7 @@ function getStories() {
       instagramPublishedAt: meta.instagramPublishedAt || null,
       tiktokPublished: Boolean(meta.tiktokPublished),
       tiktokStatus: meta.tiktokStatus || null,
+      performanceSnapshots: Array.isArray(meta.performanceSnapshots) ? meta.performanceSnapshots : [],
       renderedAt: meta.renderedAt || new Date(latestMtime).toISOString(),
       executionId: meta.executionId || null,
       slides,
@@ -387,6 +388,86 @@ function getStories() {
 
   stories.sort((a, b) => new Date(b.renderedAt).getTime() - new Date(a.renderedAt).getTime());
   return stories;
+}
+
+const PERFORMANCE_HOOK_LABELS = {
+  'artifact-mystery': 'artifact mystery',
+  'constraint-first': 'constraint-first',
+  counterintuitive: 'counterintuitive fact',
+  'design-lesson': 'design lesson',
+  other: 'other',
+};
+
+function median(values) {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function percentLabel(value) {
+  return value === null ? null : `${(value * 100).toFixed(1)}%`;
+}
+
+function buildPerformanceResearchContext() {
+  const allStories = getStories();
+  const insights = [];
+  for (const platform of ['instagram', 'tiktok']) {
+    const observations = allStories.flatMap((story) => {
+      const snapshot = (story.performanceSnapshots || []).find((item) =>
+        item.platform === platform && item.window === '7d' && Number(item.reach) > 0
+      );
+      return snapshot ? [{ story, snapshot }] : [];
+    });
+    if (observations.length < 3) continue;
+
+    const saveRates = observations
+      .filter(({ snapshot }) => Number.isFinite(snapshot.saves))
+      .map(({ snapshot }) => snapshot.saves / snapshot.reach);
+    const shareRates = observations
+      .filter(({ snapshot }) => Number.isFinite(snapshot.shares))
+      .map(({ snapshot }) => snapshot.shares / snapshot.reach);
+    const followRates = observations
+      .filter(({ snapshot }) => Number.isFinite(snapshot.follows))
+      .map(({ snapshot }) => snapshot.follows / snapshot.reach);
+
+    const summary = [
+      `${platform}: ${observations.length} posts with 7-day metrics`,
+      saveRates.length ? `median save/favorite rate ${percentLabel(median(saveRates))}` : null,
+      shareRates.length ? `median share rate ${percentLabel(median(shareRates))}` : null,
+      followRates.length ? `median follow rate ${percentLabel(median(followRates))}` : null,
+    ].filter(Boolean).join('; ');
+    insights.push(summary);
+
+    for (const [field, label] of [['pillar', 'pillar'], ['hookStyle', 'cover hook']]) {
+      const groups = new Map();
+      for (const { story, snapshot } of observations) {
+        const key = field === 'pillar' ? String(story.pillar || '').trim() : snapshot.hookStyle;
+        if (!key) continue;
+        const counts = [snapshot.saves, snapshot.shares]
+          .filter(Number.isFinite)
+        if (!counts.length) continue;
+        const value = counts.reduce((sum, count) => sum + count, 0) / snapshot.reach;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(value);
+      }
+      const eligible = [...groups.entries()]
+        .filter(([, values]) => values.length >= 3)
+        .map(([key, values]) => ({ key, rate: median(values), count: values.length }))
+        .sort((a, b) => b.rate - a.rate);
+      if (eligible.length) {
+        const best = eligible[0];
+        const display = field === 'hookStyle' ? (PERFORMANCE_HOOK_LABELS[best.key] || best.key) : best.key;
+        insights.push(`${platform}: strongest ${label} signal so far is “${display}” (${best.count} posts).`);
+      }
+    }
+  }
+  if (!insights.length) return '';
+  return [
+    'POST-PERFORMANCE SIGNALS (descriptive, 7-day snapshots; use only as a light tie-breaker):',
+    ...insights.map((line) => `- ${line}`),
+    'Keep editorial quality, factual confidence, sub-theme diversity, and story distinctiveness ahead of engagement optimization. Do not repeat an existing story or treat small samples as causal proof.',
+  ].join('\n').slice(0, 1800);
 }
 
 function toSqliteUtc(isoString) {
@@ -824,10 +905,12 @@ function triggerPipeline(options = {}) {
   const subject = String(options.subject || '').trim();
   const subTheme = String(options.subTheme || '').trim();
   const hasCustomOptions = Boolean(subject || subTheme);
+  const performanceContext = buildPerformanceResearchContext();
+  const hasStudioOptions = hasCustomOptions || Boolean(performanceContext);
   const optionsFile = path.join(ROOT_DIR, '.studio-run-options.json');
 
-  if (hasCustomOptions) {
-    fs.writeFileSync(optionsFile, JSON.stringify({ subject, subTheme }), 'utf8');
+  if (hasStudioOptions) {
+    fs.writeFileSync(optionsFile, JSON.stringify({ subject, subTheme, performanceContext }), 'utf8');
   } else {
     try { fs.unlinkSync(optionsFile); } catch {}
   }
@@ -860,7 +943,7 @@ function triggerPipeline(options = {}) {
     }
   };
 
-  if (hasCustomOptions) {
+  if (hasStudioOptions) {
     currentChild = runN8nWorkflow('WHWF1ResearchStory1', (err, stdout, stderr) => {
       try { fs.unlinkSync(optionsFile); } catch {}
       if (run.stopped) return;
@@ -1042,6 +1125,79 @@ const server = http.createServer(async (req, res) => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  }
+
+  const performanceMatch = req.method === 'POST' && pathname.match(/^\/api\/stories\/([^/]+)\/performance$/);
+  if (performanceMatch) {
+    const cleanId = String(performanceMatch[1] || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const story = getStories().find((item) => item.storyId === cleanId);
+    if (!story) return sendJson(res, 404, { error: 'Story not found' });
+
+    const body = await readJsonBody(req);
+    const platform = String(body.platform || '').toLowerCase();
+    const captureWindow = String(body.window || '').toLowerCase();
+    if (!['instagram', 'tiktok'].includes(platform)) {
+      return sendJson(res, 400, { error: 'Platform must be Instagram or TikTok' });
+    }
+    if (!['24h', '7d'].includes(captureWindow)) {
+      return sendJson(res, 400, { error: 'Checkpoint must be 24h or 7d' });
+    }
+
+    const hookStyle = String(body.hookStyle || '');
+    if (hookStyle && !Object.hasOwn(PERFORMANCE_HOOK_LABELS, hookStyle)) {
+      return sendJson(res, 400, { error: 'Choose a valid cover hook style' });
+    }
+    const metrics = {};
+    for (const field of ['reach', 'likes', 'comments', 'saves', 'shares', 'profileVisits', 'follows']) {
+      const raw = body[field];
+      if (raw === null || raw === undefined || raw === '') {
+        metrics[field] = null;
+        continue;
+      }
+      const value = Number(raw);
+      if (!Number.isSafeInteger(value) || value < 0) {
+        return sendJson(res, 400, { error: `${field} must be a non-negative whole number` });
+      }
+      metrics[field] = value;
+    }
+    if (metrics.reach === null) {
+      return sendJson(res, 400, { error: 'Reach / video views is required' });
+    }
+
+    const metaPath = path.join(RENDERS_DIR, `${cleanId}.meta.json`);
+    let meta = {};
+    if (fs.existsSync(metaPath)) {
+      try { meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch {}
+    }
+    const now = new Date().toISOString();
+    const snapshots = Array.isArray(meta.performanceSnapshots) ? meta.performanceSnapshots : [];
+    const existingIndex = snapshots.findIndex((item) =>
+      item.platform === platform && item.window === captureWindow
+    );
+    const previous = existingIndex >= 0 ? snapshots[existingIndex] : null;
+    const snapshot = {
+      platform,
+      window: captureWindow,
+      ...metrics,
+      hookStyle: hookStyle || null,
+      notes: String(body.notes || '').trim().slice(0, 500),
+      capturedAt: previous?.capturedAt || now,
+      updatedAt: now,
+    };
+    if (existingIndex >= 0) snapshots[existingIndex] = snapshot;
+    else snapshots.push(snapshot);
+    meta.performanceSnapshots = snapshots;
+    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf8');
+
+    return sendJson(res, 200, {
+      ok: true,
+      snapshot,
+      rates: {
+        saveRate: snapshot.reach > 0 && snapshot.saves !== null ? snapshot.saves / snapshot.reach : null,
+        shareRate: snapshot.reach > 0 && snapshot.shares !== null ? snapshot.shares / snapshot.reach : null,
+        followRate: snapshot.reach > 0 && snapshot.follows !== null ? snapshot.follows / snapshot.reach : null,
+      },
+    });
   }
 
   const approveMatch = req.method === 'POST' && pathname.match(/^\/api\/stories\/([^/]+)\/approve$/);

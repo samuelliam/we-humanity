@@ -58,6 +58,8 @@ flowchart LR
 
 **How it works:** It polishes carousel and caption copy, selects a slide layout and typography treatment, runs deterministic 2D SVG overlap checks, renders 4–7 `1080 × 1350` SVG slides, converts them to PNGs through the local render service, and prepares captions for Instagram, LinkedIn, and X. The Studio supports previews, reruns (`Re-style Carousel`), `.zip` downloads, **Recommended IG Music**, a **Google Flow Reel** tab (per-scene `9:16` video prompts + voiceover script), **Delete**, and direct Instagram publishing via temporary Firebase Storage URLs (with automatic Storage and local `assets/` cleanup after publish).
 
+**Performance feedback:** Studio supports manually recording 24-hour and 7-day Instagram/TikTok post metrics per story. It shows save, share, and follow rates, summarizes trends only after at least three posts have comparable 7-day data, and passes those aggregate observations to WF1 as a non-binding story-selection signal. Snapshots are stored in local `renders/<storyId>.meta.json` metadata; they are not yet synced to Airtable.
+
 **Guardrail:** Publication remains behind a human approval step. Publishing status is recorded so retries do not duplicate posts when one platform succeeds and another fails.
 
 ## Why this is more than content generation
