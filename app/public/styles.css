@@ -27,6 +27,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);
@@ -173,6 +177,11 @@ body {
   color: var(--warn);
 }
 
+.badge[data-state="stalled"] {
+  background: var(--warn-soft);
+  color: #92400e;
+}
+
 .badge[data-state="error"] {
   background: var(--err-soft);
   color: var(--err);
@@ -212,6 +221,48 @@ body {
 .pipeline-summary[data-error="true"] {
   color: var(--err);
   font-weight: 500;
+}
+
+.pipeline-summary[data-warning="true"] {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.pipeline-runner-warning,
+.pipeline-last-completed,
+.pipeline-recovery p {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+.pipeline-runner-warning {
+  color: var(--warn);
+  border-inline-start: 3px solid var(--warn);
+  padding-inline-start: 0.55rem;
+}
+
+.pipeline-last-completed {
+  color: var(--ink-muted);
+}
+
+.pipeline-recovery {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+.pipeline-recovery p {
+  color: var(--ink-muted);
+}
+
+.pipeline-recovery .btn {
+  text-decoration: none;
 }
 
 .pipeline-error-details {
@@ -267,6 +318,11 @@ body {
   border-color: var(--accent);
 }
 
+.stage-item[data-state="stalled"] {
+  background: var(--warn-soft);
+  border-color: rgb(180 83 9 / 0.5);
+}
+
 .stage-item[data-state="error"] {
   background: var(--err-soft);
   border-color: rgb(185 28 28 / 0.45);
@@ -299,9 +355,22 @@ body {
   color: var(--ink-muted);
 }
 
+.stage-time,
+.stage-execution-id {
+  padding-inline-start: 0.95rem;
+  font-size: 0.67rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .stage-item[data-state="running"] .stage-state,
 .stage-item[data-state="running"] .stage-duration {
   color: var(--accent);
+}
+
+.stage-item[data-state="stalled"] .stage-state,
+.stage-item[data-state="stalled"] .stage-duration {
+  color: var(--warn);
 }
 
 .stage-item[data-state="success"] .stage-state {
@@ -344,6 +413,8 @@ body {
   box-shadow: 0 0 0 3px rgb(29 78 216 / 0.25);
   animation: stagePulse 1.2s ease-in-out infinite;
 }
+.status-dot[data-status="stalled"]::before { background: var(--warn); }
+.status-dot[data-status="stopped"]::before { background: #9ca3af; }
 
 @keyframes stagePulse {
   0%, 100% { transform: scale(1); opacity: 1; }
@@ -1117,4 +1188,3 @@ body {
 .lightbox-dialog:fullscreen .lightbox-stage img {
   max-block-size: 90dvb;
 }
-

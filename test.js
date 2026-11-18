@@ -135,3 +135,27 @@ for (const file of fs.readdirSync(path.join(__dirname, 'n8n')).filter((f) => /^W
   assert.ok(!/gemini-2\.5-flash(?!-image)/.test(raw), `${file} must not use retired gemini-2.5-flash text model`);
 }
 console.log('Workflow Gemini model guard passed.');
+
+// WF4 must avoid scanning embedded image payloads and preserve AI music picks end-to-end.
+const wf4 = JSON.parse(fs.readFileSync(path.join(__dirname, 'n8n', 'WF4-social-carousel-publish.json'), 'utf8'));
+const renderCode = wf4.nodes.find((node) => node.name === 'Render Carousel Slides').parameters.jsCode;
+const publishBody = wf4.nodes.find((node) => node.name === 'Publish Instagram Carousel').parameters.jsonBody;
+const serverCode = fs.readFileSync(path.join(__dirname, 'app', 'server.js'), 'utf8');
+assert.ok(renderCode.includes('svg.replace(/href="data:[^"]*"/g'), 'overlap scan must exclude embedded image payloads');
+assert.ok(renderCode.includes('checkSvgOverlaps(svgForOverlapCheck)'), 'overlap scan must use the sanitized SVG');
+assert.ok(renderCode.includes('recommendedMusic: Array.isArray(polished?.recommended_music)'), 'WF4 must expose AI music picks');
+assert.ok(publishBody.includes('recommendedMusic:'), 'WF4 must pass AI music picks to the Studio');
+assert.ok(serverCode.includes('meta.recommendedMusic = body.recommendedMusic'), 'Studio must persist AI music picks');
+assert.ok(serverCode.includes('recommendedMusic: Array.isArray(j.recommendedMusic)'), 'Studio must load AI music picks from WF4');
+console.log('Render performance and AI music handoff checks passed.');
+
+// Studio pipeline monitoring and recovery safeguards.
+const studioServer = fs.readFileSync(path.join(__dirname, 'app', 'server.js'), 'utf8');
+const studioApp = fs.readFileSync(path.join(__dirname, 'app', 'public', 'app.js'), 'utf8');
+assert.ok(studioServer.includes('STALL_THRESHOLDS_SEC'), 'pipeline stages must have stall thresholds');
+assert.ok(studioServer.includes('lastCompletedStep'), 'pipeline status must expose the last completed step');
+assert.ok(studioServer.includes('getJavaScriptRunnerHealth'), 'pipeline must check JavaScript runner availability');
+assert.ok(studioServer.includes('timeout: 45 * 60 * 1000'), 'long workflows must not be killed by the old 8-minute timeout');
+assert.ok(studioApp.includes("s.state === 'stalled'") && studioApp.includes("const stateKey = stalled ? 'stalled'"), 'Studio must recognize and render a stalled stage state');
+assert.ok(studioApp.includes('Inspect execution ${data.recovery.executionId} in n8n'), 'Studio must point failed runs to n8n recovery');
+console.log('Pipeline health and recovery checks passed.');

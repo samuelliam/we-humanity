@@ -27,11 +27,15 @@ const PIPELINE_STAGES = [
   { id: 'Bnv0SFCD8oerXXhs', code: 'WF3c', label: 'Image Research', optional: false },
   { id: 'eSrdqP9mk6hg6Xls', code: 'WF4', label: 'Render Carousel', optional: false },
 ];
+const STALL_THRESHOLDS_SEC = { WF1: 8 * 60, WF2: 8 * 60, WF3c: 12 * 60, WF4: 8 * 60 };
+const N8N_UI_BASE_URL = (process.env.N8N_BASE_URL || 'http://127.0.0.1:5678').replace(/\/+$/, '');
 
 let currentPipelineRun = null;
 let currentChild = null;
 let lastPipelineRun = null;
 let runSeq = 1;
+let runnerHealthCache = { checkedAt: 0, available: false };
+const executionDiagnosticsCache = new Map();
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -160,6 +164,7 @@ function loadStoryMetadataFromN8n(neededStoryIds) {
           linkedinCaption: j.linkedinCaption || '',
           xThread: j.xThread || null,
           credits: Array.isArray(j.credits) ? j.credits : [],
+          recommendedMusic: Array.isArray(j.recommendedMusic) ? j.recommendedMusic : [],
           executionId: row.executionId,
           renderedAt: row.stoppedAt || row.startedAt,
         };
@@ -418,26 +423,147 @@ function computeDurationSec(startTs, stopTs) {
   return Math.max(1, Math.round((stopMs - startMs) / 1000));
 }
 
-function getPipelineStatus() {
-  const refRun = currentPipelineRun || lastPipelineRun;
-  let sinceSql = null;
+function toIsoTimestamp(sqliteTimestamp) {
+  const ms = parseSqliteUtcMs(sqliteTimestamp);
+  return ms ? new Date(ms).toISOString() : null;
+}
 
-  if (refRun) {
-    sinceSql = toSqliteUtc(new Date(new Date(refRun.startedAt).getTime() - 2000).toISOString());
-  } else {
+function executionState(row) {
+  if (!row) return 'waiting';
+  if (row.status === 'running') return 'running';
+  if (row.status === 'success') return 'success';
+  if (row.status === 'canceled') return 'stopped';
+  if (row.status === 'error' || row.status === 'crashed') return 'error';
+  return 'waiting';
+}
+
+function normalizePipelineError(raw) {
+  const message = String(raw || 'Pipeline encountered an error.')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .trim();
+  if (/Code node task was not matched to a runner|Task request timed out|task runner.*timeout/i.test(message)) {
+    return 'n8n could not assign a Code node to its JavaScript runner. Confirm “JS Task Runner” is registered in n8n, then retry the failed execution there instead of starting a fresh pipeline.';
+  }
+  return message.length > 2000 ? `${message.slice(0, 1997)}…` : message;
+}
+
+function getExecutionDiagnostics(row) {
+  if (!row || row.status === 'running') return null;
+  const executionId = Number(row.id);
+  if (!Number.isSafeInteger(executionId) || executionId <= 0) return null;
+  if (executionDiagnosticsCache.has(executionId)) return executionDiagnosticsCache.get(executionId);
+
+  const dataRows = querySqliteJson(
+    `SELECT data FROM execution_data WHERE executionId = ${executionId} AND length(data) < 20000000;`
+  );
+  if (!dataRows[0]?.data) return null;
+
+  try {
+    const result = decodeFlatted(dataRows[0].data)?.resultData || {};
+    const runData = result.runData || {};
+    const nodeRuns = Object.entries(runData).flatMap(([nodeName, runs]) =>
+      (Array.isArray(runs) ? runs : []).map((run) => ({ nodeName, ...run }))
+    );
+    nodeRuns.sort((a, b) => Number(a.startTime || 0) - Number(b.startTime || 0));
+    const failedRun = [...nodeRuns].reverse().find((run) => run.executionStatus === 'error' || run.error);
+    const lastSuccessfulRun = [...nodeRuns].reverse().find((run) =>
+      run.executionStatus === 'success' && !run.error
+    );
+    const rawError = result.error?.message || failedRun?.error?.message || '';
+    const diagnostics = {
+      failedNode: result.lastNodeExecuted || failedRun?.nodeName || null,
+      lastSuccessfulNode: lastSuccessfulRun?.nodeName || null,
+      error: rawError ? normalizePipelineError(rawError) : null,
+    };
+    executionDiagnosticsCache.set(executionId, diagnostics);
+    if (executionDiagnosticsCache.size > 100) {
+      executionDiagnosticsCache.delete(executionDiagnosticsCache.keys().next().value);
+    }
+    return diagnostics;
+  } catch {
+    return null;
+  }
+}
+
+function getLatestRecentFileMtime(dir, sinceMs, extRegex) {
+  if (!sinceMs || !fs.existsSync(dir)) return null;
+  try {
+    let latest = null;
+    for (const file of fs.readdirSync(dir)) {
+      if (!extRegex.test(file)) continue;
+      const mtimeMs = fs.statSync(path.join(dir, file)).mtimeMs;
+      if (mtimeMs >= sinceMs - 1000 && (!latest || mtimeMs > latest)) latest = mtimeMs;
+    }
+    return latest;
+  } catch {
+    return null;
+  }
+}
+
+function getJavaScriptRunnerHealth() {
+  const now = Date.now();
+  if (now - runnerHealthCache.checkedAt < 3000) return runnerHealthCache;
+  let available = false;
+  try {
+    const processes = execFileSync('/bin/ps', ['-axo', 'command'], {
+      encoding: 'utf8',
+      timeout: 2000,
+      maxBuffer: 1024 * 1024,
+    });
+    available = processes.split(/\r?\n/).some((command) =>
+      command.includes('/task-runner/dist/start.js')
+    );
+  } catch {}
+  runnerHealthCache = { checkedAt: now, available };
+  return runnerHealthCache;
+}
+
+function getPipelineStatus() {
+  const memoryRun = currentPipelineRun || lastPipelineRun;
+  const latestRootRows = querySqliteJson(`
+    SELECT id, workflowId, mode, status, startedAt, stoppedAt
+    FROM execution_entity
+    WHERE workflowId IN ('WHWF1ResearchStory1','Ifx5YGd9WgDVqvRF','eSrdqP9mk6hg6Xls')
+      AND mode = 'cli'
+    ORDER BY id DESC
+    LIMIT 1;
+  `);
+  const latestRoot = latestRootRows[0] || null;
+  const memoryStartedMs = memoryRun?.startedAt ? new Date(memoryRun.startedAt).getTime() : 0;
+  const latestRootStartedMs = parseSqliteUtcMs(latestRoot?.startedAt) || 0;
+  const useMemoryRun = Boolean(memoryRun && (currentPipelineRun || !latestRoot || memoryStartedMs >= latestRootStartedMs));
+  const refRun = useMemoryRun ? memoryRun : latestRoot ? {
+    runId: `n8n-${latestRoot.id}`,
+    workflowId: latestRoot.workflowId,
+    status: executionState(latestRoot),
+    startedAt: toIsoTimestamp(latestRoot.startedAt),
+    finishedAt: toIsoTimestamp(latestRoot.stoppedAt),
+    executionId: latestRoot.id,
+    error: null,
+  } : null;
+
+  const runStart = refRun?.startedAt ? new Date(refRun.startedAt).getTime() : 0;
+  // The in-memory run start already covers any WF1 pre-step. After a Studio
+  // restart, include a short look-back so a custom-topic WF1 execution is still
+  // visible beside the later WF2 root execution.
+  const runLookbackMs = useMemoryRun ? 2000 : 15 * 60 * 1000;
+  let sinceSql = runStart ? toSqliteUtc(new Date(runStart - runLookbackMs).toISOString()) : null;
+  if (!sinceSql) {
     const latestWf2 = querySqliteJson(`
       SELECT startedAt FROM execution_entity
       WHERE workflowId = '${PIPELINE_ENTRY_ID}'
       ORDER BY id DESC LIMIT 1;
     `);
     if (latestWf2[0]?.startedAt) {
-      sinceSql = toSqliteUtc(new Date(new Date(latestWf2[0].startedAt.replace(' ', 'T') + 'Z').getTime() - 60000).toISOString());
+      const startedMs = parseSqliteUtcMs(latestWf2[0].startedAt);
+      if (startedMs) sinceSql = toSqliteUtc(new Date(startedMs - 60000).toISOString());
     }
   }
 
   const execRows = sinceSql
     ? querySqliteJson(`
-        SELECT id, workflowId, status, startedAt, stoppedAt
+        SELECT id, workflowId, mode, status, startedAt, stoppedAt
         FROM execution_entity
         WHERE workflowId IN ('WHWF1ResearchStory1','Ifx5YGd9WgDVqvRF','Bnv0SFCD8oerXXhs','eSrdqP9mk6hg6Xls')
           AND startedAt >= '${sinceSql}'
@@ -454,13 +580,15 @@ function getPipelineStatus() {
   const wf2Exec = byWf.get(PIPELINE_ENTRY_ID) || null;
   const wf3cExec = byWf.get('Bnv0SFCD8oerXXhs') || null;
   const wf4Exec = byWf.get('eSrdqP9mk6hg6Xls') || null;
-
   const isRerenderRun = refRun?.workflowId === 'eSrdqP9mk6hg6Xls';
   const entryExec = isRerenderRun ? wf4Exec : wf2Exec;
 
   if (currentPipelineRun && entryExec && entryExec.stoppedAt) {
-    currentPipelineRun.status = entryExec.status === 'success' ? 'success' : 'error';
-    currentPipelineRun.finishedAt = new Date().toISOString();
+    currentPipelineRun.status = entryExec.status === 'success'
+      ? 'success'
+      : entryExec.status === 'canceled' ? 'stopped' : 'error';
+    currentPipelineRun.finishedAt = toIsoTimestamp(entryExec.stoppedAt) || new Date().toISOString();
+    currentPipelineRun.executionId = entryExec.id;
     currentPipelineRun = null;
     if (currentChild) {
       const childToKill = currentChild;
@@ -471,18 +599,21 @@ function getPipelineStatus() {
 
   const wf2StartMs = parseSqliteUtcMs(wf2Exec?.startedAt);
   const idleMode = !refRun && !sinceSql;
-
   const stages = PIPELINE_STAGES.map((stage) => {
     let state = idleMode ? 'idle' : 'waiting';
     let activeStartedAt = null;
     let activeStoppedAt = null;
     let detail = null;
+    let stageExecution = null;
+    let lastProgressMs = null;
+    let progressLabel = 'stage output';
 
     if (isRerenderRun && stage.id !== 'eSrdqP9mk6hg6Xls') {
       state = 'skipped';
     } else if (stage.id === 'WHWF1ResearchStory1') {
       if (wf1Exec) {
-        state = wf1Exec.status === 'running' ? 'running' : wf1Exec.status === 'success' ? 'success' : 'error';
+        stageExecution = wf1Exec;
+        state = executionState(wf1Exec);
         activeStartedAt = wf1Exec.startedAt;
         activeStoppedAt = wf1Exec.stoppedAt;
         if (state === 'running') detail = 'Researching archival story candidates with Gemini…';
@@ -491,6 +622,7 @@ function getPipelineStatus() {
       }
     } else if (stage.id === 'Ifx5YGd9WgDVqvRF') {
       const ownStart = wf1Exec?.stoppedAt || wf2Exec?.startedAt || null;
+      stageExecution = wf2Exec;
       if (wf1Exec?.status === 'running') {
         state = 'waiting';
       } else if (wf3cExec) {
@@ -498,7 +630,7 @@ function getPipelineStatus() {
         activeStartedAt = ownStart;
         activeStoppedAt = wf3cExec.startedAt;
       } else if (wf2Exec) {
-        state = wf2Exec.status === 'running' ? 'running' : wf2Exec.status === 'success' ? 'success' : 'error';
+        state = executionState(wf2Exec);
         activeStartedAt = ownStart;
         activeStoppedAt = wf2Exec.stoppedAt;
         if (state === 'running') detail = 'Drafting story sections (Glance, Explore, Deep Dive, Remember)…';
@@ -508,53 +640,139 @@ function getPipelineStatus() {
         detail = 'Starting WF2 workflow…';
       }
     } else if (stage.id === 'Bnv0SFCD8oerXXhs') {
-      if (wf4Exec) {
+      stageExecution = wf3cExec;
+      if (wf3cExec && ['error', 'crashed', 'canceled'].includes(wf3cExec.status)) {
+        state = executionState(wf3cExec);
+        activeStartedAt = wf3cExec.startedAt;
+        activeStoppedAt = wf3cExec.stoppedAt;
+      } else if (wf4Exec) {
         state = 'success';
         activeStartedAt = wf3cExec?.startedAt || null;
         activeStoppedAt = wf4Exec.startedAt;
       } else if (wf3cExec) {
-        state = wf3cExec.status === 'running' ? 'running' : wf3cExec.status === 'success' ? 'success' : 'error';
+        state = executionState(wf3cExec);
         activeStartedAt = wf3cExec.startedAt;
         activeStoppedAt = wf3cExec.stoppedAt;
         if (state === 'running') {
-          const n = countRecentFiles(ASSETS_DIR, parseSqliteUtcMs(wf3cExec.startedAt), /_slide_\d+\.(jpe?g|png|webp)$/i);
+          const sinceMs = parseSqliteUtcMs(wf3cExec.startedAt);
+          const pattern = /_slide_\d+\.(jpe?g|png|webp)$/i;
+          const n = countRecentFiles(ASSETS_DIR, sinceMs, pattern);
+          lastProgressMs = getLatestRecentFileMtime(ASSETS_DIR, sinceMs, pattern);
+          progressLabel = 'image files';
           detail = n === 0
             ? 'Planning slides & searching Wikimedia / Openverse…'
             : `Downloaded / generated ${n} slide image${n === 1 ? '' : 's'} & uploading to Airtable…`;
         }
       }
     } else if (stage.id === 'eSrdqP9mk6hg6Xls') {
+      stageExecution = wf4Exec;
       if (wf4Exec) {
-        state = wf4Exec.status === 'running' ? 'running' : wf4Exec.status === 'success' ? 'success' : 'error';
+        state = executionState(wf4Exec);
         activeStartedAt = wf4Exec.startedAt;
         activeStoppedAt = wf4Exec.stoppedAt;
         if (state === 'running') {
-          const n = countRecentFiles(RENDERS_DIR, parseSqliteUtcMs(wf4Exec.startedAt), /_slide_\d+\.png$/i);
+          const sinceMs = parseSqliteUtcMs(wf4Exec.startedAt);
+          const pattern = /_slide_\d+\.png$/i;
+          const n = countRecentFiles(RENDERS_DIR, sinceMs, pattern);
+          lastProgressMs = getLatestRecentFileMtime(RENDERS_DIR, sinceMs, pattern);
+          progressLabel = 'rendered PNGs';
           detail = n === 0
-            ? 'Polishing carousel copy & building slide SVGs…'
+            ? 'Polishing carousel copy & building slide SVGs; no PNG saved yet…'
             : `Rendered ${n} slide PNG${n === 1 ? '' : 's'} (1080×1350)…`;
         }
       }
+    }
+
+    const durationSec = computeDurationSec(activeStartedAt, activeStoppedAt);
+    const startedMs = parseSqliteUtcMs(activeStartedAt);
+    const progressMs = lastProgressMs || startedMs;
+    const idleSec = progressMs ? Math.max(0, Math.floor((Date.now() - progressMs) / 1000)) : durationSec;
+    const stallThresholdSec = STALL_THRESHOLDS_SEC[stage.code];
+    if (state === 'running' && stallThresholdSec && idleSec >= stallThresholdSec) {
+      state = 'stalled';
+      detail = `No new ${progressLabel} for ${Math.floor(idleSec / 60)}m. Check n8n execution ${stageExecution?.id || ''}; don't start a second run while it is active.`;
+    }
+
+    const diagnostics = state === 'error' ? getExecutionDiagnostics(stageExecution) : null;
+    if (diagnostics?.error) {
+      detail = diagnostics.failedNode
+        ? `Failed at ${diagnostics.failedNode}: ${diagnostics.error}`
+        : diagnostics.error;
     }
 
     return {
       code: stage.code,
       label: stage.label,
       state,
-      startedAt: activeStartedAt,
-      stoppedAt: activeStoppedAt,
-      durationSec: computeDurationSec(activeStartedAt, activeStoppedAt),
+      startedAt: toIsoTimestamp(activeStartedAt),
+      stoppedAt: toIsoTimestamp(activeStoppedAt),
+      durationSec,
+      lastProgressAt: progressMs ? new Date(progressMs).toISOString() : null,
+      executionId: stageExecution?.id || null,
+      failedNode: diagnostics?.failedNode || null,
+      lastSuccessfulNode: diagnostics?.lastSuccessfulNode || null,
       detail,
     };
   });
 
+  const runningRows = execRows.filter((row) => ['running', 'new', 'waiting'].includes(row.status));
+  const running = Boolean(currentPipelineRun) || runningRows.length > 0;
+  const stalled = stages.some((stage) => stage.state === 'stalled');
+  const failedExecution = [wf4Exec, wf3cExec, wf2Exec, wf1Exec].find((row) =>
+    row && ['error', 'crashed'].includes(row.status)
+  ) || null;
+  const failedDiagnostics = getExecutionDiagnostics(failedExecution);
+  const lastCompletedStage = [...stages].reverse().find((stage) => stage.state === 'success') || null;
+  const failedStage = failedExecution
+    ? PIPELINE_STAGES.find((stage) => stage.id === failedExecution.workflowId) || null
+    : null;
+  const stalledStage = stages.find((stage) => stage.state === 'stalled') || null;
+  const lastCompletedStep = failedDiagnostics?.lastSuccessfulNode
+    ? { stage: failedStage?.code || null, label: failedDiagnostics.lastSuccessfulNode }
+    : lastCompletedStage ? { stage: lastCompletedStage.code, label: lastCompletedStage.label } : null;
+  const rootExecution = execRows.find((row) => row.mode === 'cli' &&
+    ['WHWF1ResearchStory1', PIPELINE_ENTRY_ID, 'eSrdqP9mk6hg6Xls'].includes(row.workflowId)) || null;
+  const reportRun = currentPipelineRun || (rootExecution ? {
+    runId: `n8n-${rootExecution.id}`,
+    workflowId: rootExecution.workflowId,
+    status: executionState(rootExecution),
+    startedAt: toIsoTimestamp(rootExecution.startedAt),
+    finishedAt: toIsoTimestamp(rootExecution.stoppedAt),
+    executionId: rootExecution.id,
+  } : lastPipelineRun);
+
+  if (reportRun && (failedDiagnostics?.error || failedExecution)) {
+    reportRun.executionId = failedExecution?.id || reportRun.executionId;
+    reportRun.failedNode = failedDiagnostics?.failedNode || null;
+    reportRun.lastSuccessfulNode = failedDiagnostics?.lastSuccessfulNode || null;
+    if (failedDiagnostics?.error) reportRun.error = failedDiagnostics.error;
+    if (!running && failedExecution) reportRun.status = 'error';
+  }
+  if (reportRun && stalled && running) reportRun.status = 'stalled';
+
+  const runnerHealth = getJavaScriptRunnerHealth();
   return {
-    running: Boolean(currentPipelineRun),
-    run: refRun,
+    running,
+    stalled,
+    run: reportRun || null,
     stages,
+    lastCompletedStep,
+    recovery: failedExecution || stalledStage ? {
+      available: failedExecution ? !running : true,
+      executionId: failedExecution?.id || stalledStage?.executionId || null,
+      url: `${N8N_UI_BASE_URL}/executions`,
+      message: failedExecution
+        ? failedDiagnostics?.error && /JavaScript runner/i.test(failedDiagnostics.error)
+          ? failedDiagnostics.error
+          : 'Inspect the failed execution in n8n, then use Retry from the failed node to preserve its inputs. Check for completed publishing side effects before retrying.'
+        : 'Inspect the active execution in n8n. Do not retry while it is still running; stop it only after confirming it has stopped making progress.',
+    } : null,
+    runner: {
+      available: runnerHealth.available,
+      warning: runnerHealth.available ? null : 'The local n8n JavaScript Task Runner is not detected. Wait for “JS Task Runner” to register, then press Refresh before starting a Code-node workflow.',
+    },
   };
 }
-
 function readJsonBody(req) {
   return new Promise((resolve) => {
     const chunks = [];
@@ -579,15 +797,29 @@ function runN8nWorkflow(workflowId, onDone) {
       N8N_RUNNERS_BROKER_PORT: process.env.N8N_EXECUTE_BROKER_PORT || '5680',
       N8N_RESTRICT_FILE_ACCESS_TO: process.env.N8N_RESTRICT_FILE_ACCESS_TO || ROOT_DIR,
     },
-    timeout: 8 * 60 * 1000,
+    // Full research + image + render chains can legitimately exceed 8 minutes.
+    // The Studio surfaces a stalled warning separately; this is only a hard ceiling.
+    timeout: 45 * 60 * 1000,
     maxBuffer: 20 * 1024 * 1024,
   }, onDone);
+}
+
+function getPipelinePreflightError() {
+  if (!fs.existsSync(N8N_BIN)) {
+    return `n8n CLI not found at ${N8N_BIN}. Set N8N_BIN before starting a workflow.`;
+  }
+  if (!getJavaScriptRunnerHealth().available) {
+    return 'The local n8n JavaScript Task Runner is not detected. Start n8n and wait until “JS Task Runner” is registered, then try again.';
+  }
+  return null;
 }
 
 function triggerPipeline(options = {}) {
   if (currentPipelineRun) {
     return { error: 'Pipeline is already running', status: 409 };
   }
+  const preflightError = getPipelinePreflightError();
+  if (preflightError) return { error: preflightError, status: 503 };
 
   const subject = String(options.subject || '').trim();
   const subTheme = String(options.subTheme || '').trim();
@@ -646,6 +878,8 @@ function rerenderStory(storyId) {
   if (currentPipelineRun) {
     return { error: 'Pipeline is already running', status: 409 };
   }
+  const preflightError = getPipelinePreflightError();
+  if (preflightError) return { error: preflightError, status: 503 };
   const cleanId = String(storyId || '').replace(/[^a-zA-Z0-9_-]/g, '');
   if (!cleanId) return { error: 'Invalid story ID', status: 400 };
 
@@ -893,6 +1127,9 @@ const server = http.createServer(async (req, res) => {
         if (body.xThread && !meta.xThread) meta.xThread = body.xThread;
         if (Array.isArray(body.credits) && !meta.credits) meta.credits = body.credits;
         if (Array.isArray(body.slides) && !meta.slides) meta.slides = body.slides;
+        if (Array.isArray(body.recommendedMusic) && body.recommendedMusic.length) {
+          meta.recommendedMusic = body.recommendedMusic;
+        }
         if (!meta.renderedAt) meta.renderedAt = new Date().toISOString();
         fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf8');
       }
@@ -979,4 +1216,3 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`WE, HUMANITY Studio listening on http://127.0.0.1:${PORT}`);
 });
-

@@ -1,8 +1,15 @@
 {
+  "functions": {
+    "source": "functions"
+  },
   "hosting": {
     "public": "hosting",
     "trailingSlash": false,
     "rewrites": [
+      {
+        "source": "/tiktok-media/**",
+        "function": "tiktokMedia"
+      },
       {
         "source": "/tiktokhvq343olAGE0bK8yV9Q14YEvnNsH1cRb.txt/**",
         "destination": "/tiktokhvq343olAGE0bK8yV9Q14YEvnNsH1cRb.txt"

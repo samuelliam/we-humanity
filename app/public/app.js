@@ -2,6 +2,11 @@ const runPipelineBtn = document.getElementById('run-pipeline-btn');
 const pipelineBadgeEl = document.getElementById('pipeline-status-badge');
 const pipelineBarEl = document.getElementById('pipeline-bar');
 const pipelineSummaryEl = document.getElementById('pipeline-summary');
+const pipelineRunnerWarningEl = document.getElementById('pipeline-runner-warning');
+const pipelineLastCompletedEl = document.getElementById('pipeline-last-completed');
+const pipelineRecoveryEl = document.getElementById('pipeline-recovery');
+const pipelineRecoveryNoteEl = document.getElementById('pipeline-recovery-note');
+const pipelineOpenN8nEl = document.getElementById('pipeline-open-n8n');
 const pipelineErrorDetailsEl = document.getElementById('pipeline-error-details');
 const pipelineErrorLogEl = document.getElementById('pipeline-error-log');
 const stageListEl = document.getElementById('stage-list');
@@ -340,37 +345,58 @@ function formatDuration(sec) {
 
 function getEffectiveDuration(stage) {
   if (!stage.durationSec) return null;
-  if (stage.state !== 'running') return stage.durationSec;
+  if (stage.state !== 'running' && stage.state !== 'stalled') return stage.durationSec;
   const extra = Math.max(0, Math.floor((Date.now() - lastPipelineFetchedAt) / 1000));
   return stage.durationSec + extra;
 }
 
 function renderPipeline(data) {
   const running = Boolean(data.running);
+  const stalled = Boolean(data.stalled);
   const stages = data.stages || [];
-  const active = stages.find((s) => s.state === 'running') || null;
+  const active = stages.find((s) => s.state === 'running' || s.state === 'stalled') || null;
   const completedCount = stages.filter((s) => s.state === 'success' || s.state === 'skipped').length;
   const hasError = stages.some((s) => s.state === 'error') || data.run?.status === 'error';
+  const runnerAvailable = data.runner?.available !== false;
 
   const activeSec = active ? getEffectiveDuration(active) : null;
   const activeTimeTag = activeSec ? ` (${formatDuration(activeSec)})` : '';
-  runPipelineBtn.disabled = running;
+  runPipelineBtn.disabled = running || !runnerAvailable;
   runPipelineBtn.textContent = running
-    ? (active ? `Running ${active.code} · ${active.label}${activeTimeTag}…` : 'Starting Pipeline…')
-    : 'Generate Story & Carousel';
+    ? (stalled
+      ? `Stalled ${active?.code || ''} · ${active?.label || ''}${activeTimeTag}`
+      : active ? `Running ${active.code} · ${active.label}${activeTimeTag}…` : 'Starting Pipeline…')
+    : !runnerAvailable ? 'Waiting for n8n Runner' : 'Generate Story & Carousel';
 
-  const stateKey = running ? 'running' : hasError ? 'error' : completedCount === stages.length && stages.length ? 'done' : 'idle';
-  if (stopPipelineBtn) {
-    stopPipelineBtn.hidden = !running;
-  }
+  const stateKey = stalled ? 'stalled' : running ? 'running' : hasError ? 'error' : completedCount === stages.length && stages.length ? 'done' : 'idle';
+  if (stopPipelineBtn) stopPipelineBtn.hidden = !running;
 
   pipelineBadgeEl.dataset.state = stateKey;
-  pipelineBadgeEl.textContent = running ? (active ? active.code : 'Running') : data.run?.status === 'stopped' ? 'Stopped' : hasError ? 'Error' : stateKey === 'done' ? 'Done' : 'Ready';
+  pipelineBadgeEl.textContent = stalled
+    ? 'Stalled'
+    : running ? (active ? active.code : 'Running')
+      : data.run?.status === 'stopped' ? 'Stopped'
+        : hasError ? 'Error' : stateKey === 'done' ? 'Done' : !runnerAvailable ? 'Runner Offline' : 'Ready';
   pipelineBarEl.max = stages.length || 4;
   pipelineBarEl.value = completedCount + (active ? 0.45 : 0);
   pipelineSummaryEl.dataset.error = hasError ? 'true' : 'false';
+  pipelineSummaryEl.dataset.warning = stalled ? 'true' : 'false';
 
-  if (running) {
+  pipelineRunnerWarningEl.hidden = !data.runner?.warning;
+  pipelineRunnerWarningEl.textContent = data.runner?.warning || '';
+  pipelineLastCompletedEl.hidden = !data.lastCompletedStep;
+  pipelineLastCompletedEl.textContent = data.lastCompletedStep
+    ? `Last completed: ${[data.lastCompletedStep.stage, data.lastCompletedStep.label].filter(Boolean).join(' · ')}`
+    : '';
+  pipelineRecoveryEl.hidden = !data.recovery?.available;
+  pipelineRecoveryNoteEl.textContent = data.recovery?.message || '';
+  if (data.recovery?.url) pipelineOpenN8nEl.href = data.recovery.url;
+  if (data.recovery?.executionId) pipelineOpenN8nEl.textContent = `Inspect execution ${data.recovery.executionId} in n8n`;
+
+  if (stalled) {
+    pipelineSummaryEl.textContent = active?.detail || 'This stage has stopped showing progress. Inspect its n8n execution before retrying.';
+    pipelineErrorDetailsEl.hidden = true;
+  } else if (running) {
     if (active) {
       pipelineSummaryEl.textContent = active.detail
         ? `${active.code} (${active.label}): ${active.detail}`
@@ -395,28 +421,56 @@ function renderPipeline(data) {
     pipelineSummaryEl.textContent = 'Latest pipeline run completed.';
     pipelineErrorDetailsEl.hidden = true;
   } else {
-    pipelineSummaryEl.textContent = 'Ready to run WF2 → WF3c → WF4.';
+    pipelineSummaryEl.textContent = runnerAvailable ? 'Ready to run WF2 → WF3c → WF4.' : 'Start n8n and wait for its JavaScript runner before running the pipeline.';
     pipelineErrorDetailsEl.hidden = true;
   }
 
-  stageListEl.innerHTML = '';
+  stageListEl.replaceChildren();
   for (const stage of stages) {
     const li = document.createElement('li');
     li.className = 'stage-item';
     li.dataset.state = stage.state;
+
+    const row = document.createElement('div');
+    row.className = 'stage-row';
+    const name = document.createElement('span');
+    name.className = 'status-dot';
+    name.dataset.status = stage.state;
+    name.textContent = `${stage.code} · ${stage.label}`;
+    const meta = document.createElement('span');
+    meta.className = 'stage-meta';
     const sec = getEffectiveDuration(stage);
-    const durText = sec ? formatDuration(sec) : '';
-    const stateLabel = stage.state === 'success' ? 'Done' : stage.state;
-    li.innerHTML = `
-      <div class="stage-row">
-        <span class="status-dot" data-status="${stage.state}">${stage.code} · ${stage.label}</span>
-        <span class="stage-meta">
-          ${durText ? `<span class="stage-duration">${durText}</span>` : ''}
-          <span class="stage-state">${stateLabel}</span>
-        </span>
-      </div>
-      ${stage.detail ? `<p class="stage-detail">${stage.detail}</p>` : ''}
-    `;
+    if (sec) {
+      const duration = document.createElement('span');
+      duration.className = 'stage-duration';
+      duration.textContent = formatDuration(sec);
+      meta.appendChild(duration);
+    }
+    const state = document.createElement('span');
+    state.className = 'stage-state';
+    state.textContent = stage.state === 'success' ? 'Done' : stage.state === 'stopped' ? 'Stopped' : stage.state;
+    meta.appendChild(state);
+    row.append(name, meta);
+    li.appendChild(row);
+
+    if (stage.startedAt) {
+      const time = document.createElement('span');
+      time.className = 'stage-time';
+      time.textContent = `Started ${formatTime(stage.startedAt)}`;
+      li.appendChild(time);
+    }
+    if (stage.executionId) {
+      const execution = document.createElement('span');
+      execution.className = 'stage-execution-id';
+      execution.textContent = `n8n execution ${stage.executionId}`;
+      li.appendChild(execution);
+    }
+    if (stage.detail) {
+      const detail = document.createElement('p');
+      detail.className = 'stage-detail';
+      detail.textContent = stage.detail;
+      li.appendChild(detail);
+    }
     stageListEl.appendChild(li);
   }
 
@@ -436,7 +490,6 @@ function renderPipeline(data) {
     uiTickTimer = null;
   }
 }
-
 function renderStoryList() {
   storyCountEl.textContent = String(stories.length);
   storyListEl.innerHTML = '';
@@ -957,4 +1010,3 @@ async function loadAll() {
 runPipelineBtn.addEventListener('click', triggerPipeline);
 refreshBtn.addEventListener('click', loadAll);
 loadAll();
-

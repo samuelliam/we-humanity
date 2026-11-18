@@ -3,7 +3,9 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const {
   loadDotEnv,
   loadServiceAccount,
@@ -16,6 +18,8 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const RENDERS_DIR = path.join(ROOT_DIR, 'renders');
 const TOKEN_PATH = path.join(ROOT_DIR, '.tiktok-token.json');
 const TIKTOK_API_BASE = 'https://open.tiktokapis.com/v2';
+const MEDIA_BASE_URL = (process.env.TIKTOK_MEDIA_BASE_URL || 'https://bywehumanity.web.app').replace(/\/+$/, '');
+const POLL_ATTEMPTS = 30;
 
 const inFlightTikTok = new Set();
 
@@ -145,7 +149,7 @@ function getSlideFiles(storyId) {
 }
 
 async function pollTikTokStatus(publishId, accessToken) {
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < POLL_ATTEMPTS; i++) {
     await new Promise((r) => setTimeout(r, 2000));
     const res = await fetch(`${TIKTOK_API_BASE}/post/publish/status/fetch/`, {
       method: 'POST',
@@ -167,9 +171,16 @@ async function pollTikTokStatus(publishId, accessToken) {
   return 'PROCESSING';
 }
 
+async function removeTikTokMedia({ accessToken, bucket, uploadedPaths }) {
+  await Promise.allSettled(
+    uploadedPaths.map((objectPath) => deleteFromFirebaseStorage({ accessToken, bucket, objectPath }))
+  );
+}
+
 /**
- * Uploads rendered slides to Firebase Storage and pushes a Photo Carousel to TikTok
- * (defaults to MEDIA_UPLOAD / Inbox Drafts; set TIKTOK_POST_MODE=DIRECT_POST for direct publish).
+ * Uploads rendered slides to Firebase Storage, serves them from the verified
+ * https://bywehumanity.web.app/tiktok-media/ path (see functions/index.js), and pushes a
+ * Photo Carousel to TikTok (defaults to MEDIA_UPLOAD / Inbox Drafts; set TIKTOK_POST_MODE=DIRECT_POST for direct publish).
  */
 async function publishStoryToTikTok(rawStoryId, options = {}) {
   loadDotEnv();
@@ -183,10 +194,11 @@ async function publishStoryToTikTok(rawStoryId, options = {}) {
     try { meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch {}
   }
 
-  if (!force && meta.tiktokPublished && meta.tiktokPublishId) {
+  if (!force && meta.tiktokPublishId && (meta.tiktokPublished || meta.tiktokStatus === 'PROCESSING')) {
     return {
       ok: true,
-      alreadyPublished: true,
+      alreadyPublished: Boolean(meta.tiktokPublished),
+      pending: !meta.tiktokPublished,
       storyId,
       publishId: meta.tiktokPublishId,
       status: meta.tiktokStatus || 'SENT',
@@ -199,38 +211,47 @@ async function publishStoryToTikTok(rawStoryId, options = {}) {
   }
 
   inFlightTikTok.add(storyId);
+  let accessToken = null;
+  let googleToken = null;
+  let bucket = null;
+  const uploadedPaths = [];
   try {
-    const accessToken = await getValidTikTokAccessToken();
+    accessToken = await getValidTikTokAccessToken();
     const slides = getSlideFiles(storyId);
     if (slides.length < 2) {
       throw new Error(`TikTok carousels require at least 2 slides (found ${slides.length}).`);
     }
 
     const serviceAccount = loadServiceAccount();
-    const bucket = process.env.FIREBASE_STORAGE_BUCKET || `${serviceAccount.project_id}.firebasestorage.app`;
-    const googleToken = await getGoogleAccessToken(serviceAccount);
+    bucket = process.env.FIREBASE_STORAGE_BUCKET || `${serviceAccount.project_id}.firebasestorage.app`;
+    googleToken = await getGoogleAccessToken(serviceAccount);
 
     const slideUrls = [];
-    const uploadedPaths = [];
-    for (const slide of slides) {
-      const filePath = path.join(RENDERS_DIR, slide.filename);
-      const buffer = fs.readFileSync(filePath);
-      const contentType = slide.ext === 'png' ? 'image/png' : 'image/jpeg';
-      const objectPath = `tiktok/${storyId}/${slide.filename}`;
-      const publicUrl = await uploadBufferToFirebaseStorage({
-        accessToken: googleToken,
-        bucket,
-        objectPath,
-        contentType,
-        buffer,
-      });
-      slideUrls.push(publicUrl);
-      uploadedPaths.push(objectPath);
+    const jpegDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wh-tiktok-'));
+    try {
+      for (const slide of slides) {
+        const jpegName = `${storyId}_slide_${slide.slideIndex}.jpg`;
+        const jpegPath = path.join(jpegDir, jpegName);
+        execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '90', path.join(RENDERS_DIR, slide.filename), '--out', jpegPath], { stdio: 'ignore' });
+        const buffer = fs.readFileSync(jpegPath);
+        const objectPath = `tiktok/${storyId}/${jpegName}`;
+        await uploadBufferToFirebaseStorage({
+          accessToken: googleToken,
+          bucket,
+          objectPath,
+          contentType: 'image/jpeg',
+          buffer,
+        });
+        uploadedPaths.push(objectPath);
+        slideUrls.push(`${MEDIA_BASE_URL}/tiktok-media/${storyId}/${jpegName}`);
+      }
+    } finally {
+      fs.rmSync(jpegDir, { recursive: true, force: true });
     }
 
     const postMode = (process.env.TIKTOK_POST_MODE || 'MEDIA_UPLOAD').toUpperCase();
     const title = String(meta.title || 'WE, HUMANITY').slice(0, 90);
-    const description = String(meta.instagramCaption || meta.title || 'WE, HUMANITY').slice(0, 2200);
+    const description = String(meta.instagramCaption || meta.title || 'WE, HUMANITY').slice(0, 4000);
 
     const body = {
       post_info: {
@@ -265,14 +286,12 @@ async function publishStoryToTikTok(rawStoryId, options = {}) {
     const publishId = initData.data.publish_id;
     const finalStatus = await pollTikTokStatus(publishId, accessToken);
 
-    await Promise.allSettled(
-      uploadedPaths.map((objectPath) =>
-        deleteFromFirebaseStorage({ accessToken: googleToken, bucket, objectPath })
-      )
-    );
+    if (finalStatus !== 'PROCESSING') {
+      await removeTikTokMedia({ accessToken: googleToken, bucket, uploadedPaths });
+    }
 
     const publishedAt = new Date().toISOString();
-    meta.tiktokPublished = true;
+    meta.tiktokPublished = finalStatus !== 'PROCESSING';
     meta.tiktokPublishId = publishId;
     meta.tiktokStatus = finalStatus;
     meta.tiktokPublishedAt = publishedAt;
@@ -281,12 +300,18 @@ async function publishStoryToTikTok(rawStoryId, options = {}) {
     return {
       ok: true,
       alreadyPublished: false,
+      pending: finalStatus === 'PROCESSING',
       storyId,
       publishId,
       status: finalStatus,
       postMode,
       publishedAt,
     };
+  } catch (err) {
+    if (googleToken && bucket && uploadedPaths.length) {
+      await removeTikTokMedia({ accessToken: googleToken, bucket, uploadedPaths });
+    }
+    throw err;
   } finally {
     inFlightTikTok.delete(storyId);
   }

@@ -52,6 +52,12 @@
         <div class="pipeline-progress" id="pipeline-progress">
           <progress id="pipeline-bar" max="4" value="0" aria-label="Pipeline progress"></progress>
           <p class="pipeline-summary" id="pipeline-summary">Ready to run WF2 → WF3c → WF4.</p>
+          <p class="pipeline-runner-warning" id="pipeline-runner-warning" hidden></p>
+          <p class="pipeline-last-completed" id="pipeline-last-completed" hidden></p>
+          <div class="pipeline-recovery" id="pipeline-recovery" hidden>
+            <p id="pipeline-recovery-note"></p>
+            <a id="pipeline-open-n8n" class="btn btn-secondary" href="http://127.0.0.1:5678/executions" target="_blank" rel="noreferrer">Inspect in n8n</a>
+          </div>
           <details class="pipeline-error-details" id="pipeline-error-details" hidden>
             <summary>Show error details</summary>
             <pre class="pipeline-error-log" id="pipeline-error-log"></pre>
@@ -249,4 +255,3 @@
   <script type="module" src="/app.js"></script>
 </body>
 </html>
-
