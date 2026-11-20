@@ -13,6 +13,12 @@ const {
   getGoogleAccessToken,
   uploadPrivateAssetToFirebaseStorage,
   downloadPrivateAssetFromFirebaseStorage,
+  getPrivateStorySlideObjectPath,
+  getPrivateStoryManifestObjectPath,
+  isAllowedPrivateStorageObjectPath,
+  getPrivateStorageObjectMetadata,
+  uploadPrivateStorageObject,
+  downloadPrivateStorageObject,
   publishStoryToInstagram,
 } = require('../scripts/instagram-publisher');
 const { getTikTokAuthUrl, exchangeTikTokCode, readTikTokToken, publishStoryToTikTok } = require('../scripts/tiktok-publisher');
@@ -38,6 +44,7 @@ const STALL_THRESHOLDS_SEC = { WF1: 8 * 60, WF2: 8 * 60, WF3c: 12 * 60, WF4: 8 *
 const N8N_UI_BASE_URL = (process.env.N8N_BASE_URL || 'http://127.0.0.1:5678').replace(/\/+$/, '');
 const MAX_FIREBASE_ASSET_BYTES = 12 * 1024 * 1024;
 const MAX_FIREBASE_ASSET_JSON_BYTES = 20 * 1024 * 1024;
+const MAX_FIREBASE_MANIFEST_JSON_BYTES = 2 * 1024 * 1024;
 
 let currentPipelineRun = null;
 let currentChild = null;
@@ -1117,6 +1124,185 @@ const server = http.createServer(async (req, res) => {
 
   if ((req.method === 'GET' || req.method === 'POST') && pathname.startsWith('/api/storage/')) {
     if (!isLoopbackRequest(req)) return sendJson(res, 403, { error: 'Storage access is restricted to this machine' });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/storage/story-slides') {
+    let body;
+    try {
+      body = await readJsonBodyLimited(req, MAX_FIREBASE_ASSET_JSON_BYTES);
+    } catch (err) {
+      return sendJson(res, err.statusCode || 400, { error: err.message || 'Invalid Firebase slide upload request' });
+    }
+    const storyId = String(body.storyId || '');
+    const runId = String(body.runId || '');
+    const slideIndex = Number(body.slideIndex);
+    const contentType = String(body.contentType || '').toLowerCase();
+    const filename = path.basename(String(body.filename || 'image'));
+    const encodedFile = String(body.file || '');
+    if (!/^rec[A-Za-z0-9]{10,20}$/.test(storyId) || !/^[A-Za-z0-9_-]{8,80}$/.test(runId)) {
+      return sendJson(res, 400, { error: 'A valid Story ID and image run ID are required' });
+    }
+    if (!Number.isInteger(slideIndex) || slideIndex < 1 || slideIndex > 7) {
+      return sendJson(res, 400, { error: 'Slide Index must be between 1 and 7' });
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/tiff'].includes(contentType)) {
+      return sendJson(res, 400, { error: 'Unsupported image content type' });
+    }
+    if (!encodedFile || !/^[A-Za-z0-9+/]*={0,2}$/.test(encodedFile)) {
+      return sendJson(res, 400, { error: 'Image file must be valid base64 data' });
+    }
+    const buffer = Buffer.from(encodedFile, 'base64');
+    if (!buffer.length || buffer.toString('base64') !== encodedFile) {
+      return sendJson(res, 400, { error: 'Image file must be non-empty valid base64 data' });
+    }
+    if (buffer.length > MAX_FIREBASE_ASSET_BYTES) {
+      return sendJson(res, 413, { error: `Image exceeds the ${MAX_FIREBASE_ASSET_BYTES} byte Firebase upload limit` });
+    }
+
+    try {
+      const { serviceAccount, accessToken } = await getFirebaseStorageAuth();
+      const objectPath = getPrivateStorySlideObjectPath(storyId, runId, slideIndex);
+      const result = await uploadPrivateStorageObject({
+        accessToken,
+        bucket: getFirebaseStorageBucket(serviceAccount),
+        objectPath,
+        contentType,
+        buffer,
+        metadata: {
+          storyId,
+          runId,
+          slideIndex,
+          filename,
+        },
+      });
+      return sendJson(res, 200, { ...result, storyId, runId, slideIndex, filename });
+    } catch (err) {
+      return sendJson(res, 502, { error: err.message || 'Firebase Storage upload failed' });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/storage/manifests') {
+    let body;
+    try {
+      body = await readJsonBodyLimited(req, MAX_FIREBASE_MANIFEST_JSON_BYTES);
+    } catch (err) {
+      return sendJson(res, err.statusCode || 400, { error: err.message || 'Invalid Firebase manifest request' });
+    }
+    const storyId = String(body.storyId || '');
+    const runId = String(body.runId || '');
+    const slides = Array.isArray(body.slides) ? body.slides : [];
+    if (!/^rec[A-Za-z0-9]{10,20}$/.test(storyId) || !/^[A-Za-z0-9_-]{8,80}$/.test(runId)) {
+      return sendJson(res, 400, { error: 'A valid Story ID and image run ID are required' });
+    }
+    if (slides.length < 4 || slides.length > 7) {
+      return sendJson(res, 400, { error: 'A Firebase manifest must contain 4 to 7 slides' });
+    }
+    const slideIndexes = slides.map((slide) => Number(slide.slideIndex ?? slide['Slide Index']));
+    if (slideIndexes.some((index) => !Number.isInteger(index) || index < 1 || index > slides.length)
+      || new Set(slideIndexes).size !== slides.length
+      || !Array.from({ length: slides.length }, (_, i) => i + 1).every((index) => slideIndexes.includes(index))) {
+      return sendJson(res, 400, { error: 'Manifest slide indexes must be unique and contiguous from 1' });
+    }
+
+    try {
+      const { serviceAccount, accessToken } = await getFirebaseStorageAuth();
+      const bucket = getFirebaseStorageBucket(serviceAccount);
+      const verifiedSlides = await Promise.all(slides.map(async (slide) => {
+        const slideIndex = Number(slide.slideIndex ?? slide['Slide Index']);
+        const expectedPath = getPrivateStorySlideObjectPath(storyId, runId, slideIndex);
+        if (slide.objectPath !== expectedPath) throw new Error(`Unexpected Firebase object path for slide ${slideIndex}`);
+        const stored = await getPrivateStorageObjectMetadata({ accessToken, bucket, objectPath: expectedPath });
+        if (!stored || stored.metadata?.sha256 !== slide.sha256) {
+          throw new Error(`Firebase image verification failed for slide ${slideIndex}`);
+        }
+        if (String(stored.metadata?.storyId) !== storyId
+          || String(stored.metadata?.runId) !== runId
+          || Number(stored.metadata?.slideIndex) !== slideIndex) {
+          throw new Error(`Firebase image metadata mismatch for slide ${slideIndex}`);
+        }
+        return {
+          ...slide,
+          slideIndex,
+          'Slide Index': slideIndex,
+          size: Number(stored.size || slide.size),
+          contentType: stored.contentType || slide.contentType,
+        };
+      }));
+      const manifest = {
+        version: 1,
+        storyId,
+        runId,
+        createdAt: new Date().toISOString(),
+        slides: verifiedSlides.sort((a, b) => a.slideIndex - b.slideIndex),
+      };
+      const manifestPath = getPrivateStoryManifestObjectPath(storyId);
+      const manifestBuffer = Buffer.from(JSON.stringify(manifest), 'utf8');
+      const storedManifest = await uploadPrivateStorageObject({
+        accessToken,
+        bucket,
+        objectPath: manifestPath,
+        contentType: 'application/json',
+        buffer: manifestBuffer,
+        metadata: { storyId, runId, storageProvider: 'firebase-storage-manifest' },
+        overwrite: true,
+      });
+      return sendJson(res, 200, {
+        storyId,
+        runId,
+        manifestPath,
+        manifestSha256: storedManifest.sha256,
+        slideCount: verifiedSlides.length,
+      });
+    } catch (err) {
+      return sendJson(res, 502, { error: err.message || 'Firebase manifest commit failed' });
+    }
+  }
+
+  const firebaseManifestMatch = req.method === 'GET' && pathname.match(/^\/api\/storage\/manifests\/(rec[A-Za-z0-9]{10,20})$/);
+  if (firebaseManifestMatch) {
+    const storyId = firebaseManifestMatch[1];
+    try {
+      const { serviceAccount, accessToken } = await getFirebaseStorageAuth();
+      const manifestPath = getPrivateStoryManifestObjectPath(storyId);
+      const stored = await downloadPrivateStorageObject({
+        accessToken,
+        bucket: getFirebaseStorageBucket(serviceAccount),
+        objectPath: manifestPath,
+      });
+      const manifest = JSON.parse(stored.buffer.toString('utf8'));
+      if (manifest.storyId !== storyId || !Array.isArray(manifest.slides)) {
+        return sendJson(res, 502, { error: 'Firebase story manifest is invalid' });
+      }
+      return sendJson(res, 200, manifest);
+    } catch (err) {
+      if (err.statusCode === 404) return sendJson(res, 200, { version: 1, storyId, slides: [] });
+      return sendJson(res, err.statusCode || 502, { error: err.message || 'Firebase manifest download failed' });
+    }
+  }
+
+  if (req.method === 'GET' && pathname === '/api/storage/objects') {
+    const objectPath = String(url.searchParams.get('path') || '');
+    if (!isAllowedPrivateStorageObjectPath(objectPath)
+      || !/^stories\/rec[A-Za-z0-9]{10,20}\/runs\//.test(objectPath)) {
+      return sendJson(res, 400, { error: 'Invalid private Firebase image path' });
+    }
+    try {
+      const { serviceAccount, accessToken } = await getFirebaseStorageAuth();
+      const stored = await downloadPrivateStorageObject({
+        accessToken,
+        bucket: getFirebaseStorageBucket(serviceAccount),
+        objectPath,
+      });
+      res.writeHead(200, {
+        'Content-Type': stored.contentType,
+        'Content-Length': stored.buffer.length,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      return res.end(stored.buffer);
+    } catch (err) {
+      return sendJson(res, err.statusCode || 502, { error: err.message || 'Firebase image download failed' });
+    }
   }
 
   if (req.method === 'POST' && pathname === '/api/storage/assets') {

@@ -17,7 +17,7 @@
 | **Chromium Render Server** | `http://127.0.0.1:5690` | Headless Playwright/Puppeteer server converting SVG carousel slides into crisp `1080×1350` PNGs. | `scripts/render-server.js` |
 | **n8n Automation Engine** | `http://127.0.0.1:5678` | Pipeline orchestrator (`WF1` Research → `WF2` Draft → `WF3c` Image Finding → `WF4` Slide SVG Rendering). | `n8n/*.json` |
 | **Firebase Hosting** | `https://bywehumanity.web.app` | Public HTTPS hosting for Terms, Privacy, TikTok domain verification files, and OAuth callback relay. | `hosting/`, `firebase.json` |
-| **Firebase Storage** | `bywehumanity.firebasestorage.app` | Private persistent storage for researched slide images; temporary public-token URLs are still used only for Instagram/TikTok ingestion and cleaned up after publish. | `scripts/instagram-publisher.js`, `scripts/tiktok-publisher.js`, `app/server.js`, `n8n/WF3c-research-slide-images.json`, `n8n/WF4-social-carousel-publish.json` |
+| **Firebase Storage** | `bywehumanity.firebasestorage.app` | Private persistent storage for researched slide images and per-story manifests; temporary public-token URLs are used only for Instagram/TikTok ingestion and cleaned up after publish. | `scripts/instagram-publisher.js`, `scripts/tiktok-publisher.js`, `app/server.js`, `n8n/WF3c-research-slide-images.json`, `n8n/WF4-social-carousel-publish.json` |
 
 ---
 
@@ -98,5 +98,5 @@ firebase deploy --only hosting
 ### Instagram & TikTok Publishing Flow
 1. **Generate Carousel:** From Studio (`http://127.0.0.1:5695`), click **Generate Story & Carousel** or trigger via n8n.
 2. **Review in Studio:** Preview all slides (asserts 0 overlaps, `archival-warm` palette, `Georgia` serif typography, `@by.wehumanity` branding).
-3. **Publish to Instagram:** Click **Publish to IG**. Uploads slides to temporary Firebase Storage URLs, calls Meta Graph API container endpoint, checks status, publishes carousel, records permalink in `renders/<storyId>.meta.json`, and deletes those temporary objects. Research images are separate private objects and are not auto-deleted.
+3. **Publish to Instagram:** Click **Publish to IG**. Uploads slides to temporary Firebase Storage URLs, calls Meta Graph API container endpoint, checks status, publishes carousel, records permalink in `renders/<storyId>.meta.json`, and deletes those temporary objects. Research images and manifests are separate private objects and are not auto-deleted.
 4. **Send to TikTok:** Click **Send to TikTok**. Connects via OAuth, uploads slides, calls `/v2/post/publish/content/init/` (`MEDIA_UPLOAD`), and sends carousel directly to the creator's TikTok inbox as an editable draft.

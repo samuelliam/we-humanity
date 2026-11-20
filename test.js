@@ -172,34 +172,42 @@ assert.ok(wf1DiscoveryCode.includes('performanceContext,'), 'WF1 prompt must rec
 assert.ok(studioApp.includes('/performance`'), 'Studio must save snapshots through the performance endpoint');
 console.log('Post-performance feedback checks passed.');
 
-// Research images live in private Firebase Storage; Airtable keeps Asset metadata.
+// Research images and their metadata live in private Firebase Storage manifests;
+// Airtable remains the story/backlog system rather than receiving one Asset write per slide.
 const {
-  getPrivateAssetObjectPath,
-  uploadPrivateAssetToFirebaseStorage,
+  getPrivateStorySlideObjectPath,
+  getPrivateStoryManifestObjectPath,
+  uploadPrivateStorageObject,
 } = require('./scripts/instagram-publisher.js');
-assert.strictEqual(getPrivateAssetObjectPath('rec12345678901234'), 'assets/rec12345678901234/image');
-assert.throws(() => getPrivateAssetObjectPath('../public'), /Invalid Airtable Asset record ID/);
-assert.ok(!uploadPrivateAssetToFirebaseStorage.toString().includes('firebaseStorageDownloadTokens'), 'research assets must not receive permanent public download tokens');
+assert.strictEqual(getPrivateStorySlideObjectPath('rec12345678901234', 'run-abc12345', 2), 'stories/rec12345678901234/runs/run-abc12345/slides/2/image');
+assert.strictEqual(getPrivateStoryManifestObjectPath('rec12345678901234'), 'stories/rec12345678901234/manifest.json');
+assert.throws(() => getPrivateStorySlideObjectPath('../public', 'run-abc12345', 2), /Invalid Airtable Story record ID/);
+assert.throws(() => getPrivateStorySlideObjectPath('rec12345678901234', 'run-abc12345', 8), /Slide Index/);
+assert.ok(!uploadPrivateStorageObject.toString().includes('firebaseStorageDownloadTokens'), 'research assets must not receive permanent public download tokens');
 const wf3cRaw = JSON.parse(fs.readFileSync(path.join(__dirname, 'n8n', 'WF3c-research-slide-images.json'), 'utf8'));
 const wf3c = Array.isArray(wf3cRaw) ? wf3cRaw[0] : wf3cRaw;
 const wf3cAssetBuilder = wf3c.nodes.find((node) => node.name === 'Build Assets Record');
-const wf3cCreateAsset = wf3c.nodes.find((node) => node.name === 'Create Asset');
-const wf3cFirebaseUpload = wf3c.nodes.find((node) => node.name === 'Upload Asset to Firebase Storage');
+const wf3cFirebaseUpload = wf3c.nodes.find((node) => node.name === 'Upload Slide Image to Firebase Storage');
 assert.strictEqual(wf3c.nodes.find((node) => node.name === 'Save File'), undefined, 'WF3c must not stage research images on the local filesystem');
 assert.strictEqual(wf3c.nodes.find((node) => node.name === 'Read Saved Image'), undefined, 'WF3c must keep downloaded image bytes in memory');
 assert.strictEqual(wf3c.connections['Successful Image Downloads'].main[0][0].node, 'Build Assets Record');
 assert.ok(wf3cAssetBuilder.parameters.jsCode.includes('const s=x.json;'), 'Asset builder must use the verified incoming binary item');
-assert.ok(wf3cFirebaseUpload.parameters.url.endsWith('/api/storage/assets'), 'WF3c must upload through the local private-storage bridge');
+assert.strictEqual(wf3c.nodes.find((node) => node.name === 'Create Asset'), undefined, 'WF3c must avoid per-slide Airtable Asset creates');
+assert.ok(wf3cFirebaseUpload.parameters.url.endsWith('/api/storage/story-slides'), 'WF3c must upload slide images through the private Firebase bridge');
 assert.ok(wf3cFirebaseUpload.parameters.jsonBody.includes('storageUpload.file'), 'WF3c must send image bytes to private storage');
-assert.strictEqual(wf3cCreateAsset.retryOnFail, false, 'Airtable Asset creation must not blindly auto-retry');
-assert.ok(!Object.hasOwn(wf3cCreateAsset.parameters.columns.value, 'File'), 'Airtable Asset rows must not upload image attachments');
+assert.ok(wf3c.nodes.some((node) => node.name === 'Build Firebase Manifest'), 'WF3c must prepare a single per-story asset manifest');
+assert.ok(wf3c.nodes.some((node) => node.name === 'Commit Firebase Manifest'), 'WF3c must commit the manifest only after image uploads are verified');
+assert.ok(wf3c.connections['Get Next Story'].main[0][0].node === 'Fetch Existing Firebase Manifest', 'WF3c must reuse a committed manifest for an existing Story');
 const wf4Download = wf4.nodes.find((node) => node.name === 'Download Asset Image');
 const wf4ValidateCode = wf4.nodes.find((node) => node.name === 'Validate & Build Carousel Payload').parameters.jsCode;
-assert.ok(wf4Download.parameters.url.includes('/api/storage/assets/'), 'WF4 must download private Firebase images by Asset ID');
-assert.ok(wf4Download.parameters.url.includes('$json.File'), 'WF4 must continue to support existing Airtable attachment records');
+assert.ok(wf4.nodes.some((node) => node.name === 'Fetch Firebase Manifest'), 'WF4 must load per-story slide metadata from Firebase');
+assert.ok(wf4Download.parameters.url.includes('/api/storage/objects?path='), 'WF4 must download private Firebase objects by manifest path');
+assert.ok(wf4Download.parameters.url.includes('$json.File'), 'WF4 must continue to support legacy Airtable attachment records');
+assert.ok(wf4.nodes.some((node) => node.name === 'Select Asset Source'), 'WF4 must converge the Firebase and legacy asset paths');
 assert.ok(wf4ValidateCode.includes('Missing image attachments for slide(s)'), 'WF4 must stop if neither Storage nor a legacy File attachment provides an image');
 assert.ok(serverCode.includes('Storage access is restricted to this machine'), 'Private Storage endpoints must accept loopback requests only');
 assert.ok(serverCode.includes('MAX_FIREBASE_ASSET_BYTES'), 'Private Storage endpoint must enforce an upload-size limit');
+assert.ok(serverCode.includes('/api/storage/story-slides') && serverCode.includes('/api/storage/manifests'), 'Studio must provide authenticated image and manifest routes for WF3c');
 console.log('Private Firebase asset storage checks passed.');
 
 // Gemini may return its valid per-slide decisions as either an object or a bare JSON array.
@@ -225,3 +233,22 @@ const appliedChoices = runApplyChoice(applyInput, applyLookup);
 assert.strictEqual(appliedChoices[0].json.chosen.pageid, 123, 'WF3c must parse Gemini bare-array JSON responses');
 assert.strictEqual(appliedChoices[0].json.result, 'selected', 'WF3c must preserve the selected candidate after array parsing');
 console.log('Gemini array-response parsing checks passed.');
+
+// Reuse linked Stories from the backlog and bypass story generation entirely.
+const wf2Raw = JSON.parse(fs.readFileSync(path.join(__dirname, 'n8n', 'WF2-draft-story.json'), 'utf8'));
+const wf2 = Array.isArray(wf2Raw) ? wf2Raw[0] : wf2Raw;
+const backlogStoryGate = wf2.nodes.find((node) => node.name === 'Backlog Has Existing Story?');
+const passExistingBacklogStory = wf2.nodes.find((node) => node.name === 'Pass Existing Backlog Story to WF3c');
+const markReusedBacklog = wf2.nodes.find((node) => node.name === 'Mark Reused Backlog Used');
+assert.ok(backlogStoryGate && backlogStoryGate.parameters.conditions.conditions[0].leftValue.includes('$json.Stories'), 'WF2 must detect a Story already linked from the backlog item');
+assert.strictEqual(wf2.connections['Has Backlog Item'].main[0][0].node, 'Backlog Has Existing Story?', 'WF2 must check existing linked Stories before drafting');
+assert.strictEqual(wf2.connections['Backlog Has Existing Story?'].main[0][0].node, 'Pass Existing Backlog Story to WF3c', 'WF2 must route linked Stories around drafting');
+assert.strictEqual(wf2.connections['Pass Existing Backlog Story to WF3c'].main[0][0].node, 'Mark Reused Backlog Used', 'WF2 must mark a reused backlog item before image research');
+assert.ok(passExistingBacklogStory.parameters.jsCode.includes('skippedStoryGeneration: true'), 'WF2 must mark that the drafting model was intentionally skipped');
+assert.ok(wf2.nodes.find((node) => node.name === 'Reuse Existing Story').parameters.jsCode.includes('backlogId'), 'WF2 title-match fallback must carry the backlog record ID');
+assert.strictEqual(wf2.connections['Reuse Existing Story'].main[0][0].node, 'Mark Reused Backlog Used', 'WF2 title-match reuse must also mark its backlog item used');
+assert.strictEqual(markReusedBacklog.parameters.operation, 'update', 'WF2 must update, not create, the backlog record on reuse');
+assert.strictEqual(markReusedBacklog.parameters.columns.value.id, '={{ $json.backlogId }}', 'WF2 must update the backlog row by its own record ID');
+assert.strictEqual(markReusedBacklog.parameters.columns.value.Status, 'used', 'WF2 must mark skipped-generation backlog items used');
+assert.strictEqual(wf2.connections['Mark Reused Backlog Used'].main[0][0].node, 'Trigger WF3c Image Research', 'WF2 must hand off after marking the backlog used');
+console.log('Existing backlog Story bypass checks passed.');

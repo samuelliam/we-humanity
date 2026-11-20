@@ -40,7 +40,7 @@ flowchart LR
 
 **Purpose:** Turns a selected backlog subject into a source-backed editorial story.
 
-**How it works:** It creates four narrative layers: **Glance** for the hook, **Explore** for the problem, **Deep Dive** for the mechanism or decision, and **Remember** for the enduring design lesson. It writes the story to Airtable with source context and flags claims that need editorial attention.
+**How it works:** Before drafting, it checks whether the backlog item already links to a Story. If so, it marks the backlog item `used`, skips the story-generation model, and sends that Story directly to WF3c for image research. It also checks for an existing Story with the same title as a fallback and marks that backlog item `used` before handoff. Only new subjects go through the four narrative layers: **Glance**, **Explore**, **Deep Dive**, and **Remember**, with source context and review flags.
 
 **Guardrail:** The workflow does not automatically approve a story. Any dates, quantities, quotations, or strong historical claims are surfaced for human review.
 
@@ -52,7 +52,7 @@ flowchart LR
 
 **Output:** Selected assets with source URLs, licence data, attributions, confidence, and review status. Failed downloads and unresolved image matches are recorded for follow-up rather than silently passing through.
 
-**Asset storage:** Airtable stores Asset metadata, story links, source URLs, licences, and credits. Image bytes are stored as private objects in Firebase Storage at an object path derived from the Airtable Asset record ID; WF4 retrieves them through the loopback-only Studio service. Existing Airtable `File` attachments remain supported during migration. Research images do not receive public Firebase download tokens.
+**Asset storage:** WF3c stores image bytes and per-slide source, licence, credit, and review metadata in a private Firebase Storage manifest. Airtable remains the source for Stories and Backlog, but new runs no longer create one Airtable Asset record per slide. WF4 reads the manifest and private objects through the loopback-only Studio service, with a fallback for legacy Airtable `File` attachments. Research images do not receive public Firebase download tokens.
 
 ### WF4 — Carousel production and publishing
 

@@ -272,6 +272,127 @@ async function downloadPrivateAssetFromFirebaseStorage({ accessToken, bucket, as
   };
 }
 
+function getPrivateStorySlideObjectPath(storyId, runId, slideIndex) {
+  const story = String(storyId || '');
+  const run = String(runId || '');
+  const index = Number(slideIndex);
+  if (!/^rec[A-Za-z0-9]{10,20}$/.test(story)) throw new Error('Invalid Airtable Story record ID');
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(run)) throw new Error('Invalid Firebase image run ID');
+  if (!Number.isInteger(index) || index < 1 || index > 7) throw new Error('Slide Index must be between 1 and 7');
+  return `stories/${story}/runs/${run}/slides/${index}/image`;
+}
+
+function getPrivateStoryManifestObjectPath(storyId) {
+  const story = String(storyId || '');
+  if (!/^rec[A-Za-z0-9]{10,20}$/.test(story)) throw new Error('Invalid Airtable Story record ID');
+  return `stories/${story}/manifest.json`;
+}
+
+function isAllowedPrivateStorageObjectPath(objectPath) {
+  const value = String(objectPath || '');
+  return /^stories\/rec[A-Za-z0-9]{10,20}\/runs\/[A-Za-z0-9_-]{8,80}\/slides\/[1-7]\/image$/.test(value)
+    || /^stories\/rec[A-Za-z0-9]{10,20}\/manifest\.json$/.test(value);
+}
+
+async function getPrivateStorageObjectMetadata({ accessToken, bucket, objectPath }) {
+  if (!isAllowedPrivateStorageObjectPath(objectPath)) throw new Error('Invalid private Firebase Storage object path');
+  const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (res.status === 404) return null;
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(`Firebase Storage object lookup failed (${res.status}): ${payload.error?.message || 'Unknown error'}`);
+  }
+  return payload;
+}
+
+async function uploadPrivateStorageObject({
+  accessToken,
+  bucket,
+  objectPath,
+  contentType,
+  buffer,
+  metadata = {},
+  overwrite = false,
+}) {
+  if (!isAllowedPrivateStorageObjectPath(objectPath)) throw new Error('Invalid private Firebase Storage object path');
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new Error('Firebase Storage upload requires a non-empty Buffer');
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  const customMetadata = Object.fromEntries(
+    Object.entries(metadata).map(([key, value]) => [key, String(value)])
+  );
+  customMetadata.sha256 = sha256;
+  const boundary = `----whManifestBoundary${crypto.randomBytes(12).toString('hex')}`;
+  const metadataJson = JSON.stringify({ name: objectPath, contentType, metadata: customMetadata });
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataJson}\r\n--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`,
+    'utf8'
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+  const body = Buffer.concat([head, buffer, tail]);
+  const uploadUrl = new URL(`https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(bucket)}/o`);
+  uploadUrl.searchParams.set('uploadType', 'multipart');
+  if (!overwrite) uploadUrl.searchParams.set('ifGenerationMatch', '0');
+
+  const res = await fetch(uploadUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+      'Content-Length': String(body.length),
+    },
+    body,
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (res.status === 412 && !overwrite) {
+    const existing = await getPrivateStorageObjectMetadata({ accessToken, bucket, objectPath });
+    if (existing?.metadata?.sha256 === sha256) {
+      return {
+        objectPath,
+        sha256,
+        size: Number(existing.size || buffer.length),
+        contentType: existing.contentType || contentType,
+        generation: existing.generation || null,
+        alreadyPresent: true,
+      };
+    }
+    throw new Error('A different Firebase Storage object already exists at this path; refusing to overwrite it');
+  }
+  if (!res.ok) {
+    throw new Error(`Firebase Storage upload failed (${res.status}): ${payload.error?.message || 'Unknown error'}`);
+  }
+  return {
+    objectPath,
+    sha256,
+    size: Number(payload.size || buffer.length),
+    contentType: payload.contentType || contentType,
+    generation: payload.generation || null,
+    alreadyPresent: false,
+  };
+}
+
+async function downloadPrivateStorageObject({ accessToken, bucket, objectPath }) {
+  if (!isAllowedPrivateStorageObjectPath(objectPath)) throw new Error('Invalid private Firebase Storage object path');
+  const url = `https://storage.googleapis.com/download/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}?alt=media`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (res.status === 404) {
+    const err = new Error('Firebase Storage object not found');
+    err.statusCode = 404;
+    throw err;
+  }
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`Firebase Storage download failed (${res.status}): ${detail.slice(0, 300) || 'Unknown error'}`);
+  }
+  const buffer = Buffer.from(await res.arrayBuffer());
+  return {
+    buffer,
+    contentType: res.headers.get('content-type') || 'application/octet-stream',
+    size: buffer.length,
+    objectPath,
+  };
+}
+
 function getSlideFiles(storyId) {
   if (!fs.existsSync(RENDERS_DIR)) return [];
   const prefix = `${storyId}_slide_`;
@@ -486,5 +607,11 @@ module.exports = {
   getPrivateAssetObjectPath,
   uploadPrivateAssetToFirebaseStorage,
   downloadPrivateAssetFromFirebaseStorage,
+  getPrivateStorySlideObjectPath,
+  getPrivateStoryManifestObjectPath,
+  isAllowedPrivateStorageObjectPath,
+  getPrivateStorageObjectMetadata,
+  uploadPrivateStorageObject,
+  downloadPrivateStorageObject,
   publishStoryToInstagram,
 };

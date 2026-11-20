@@ -96,7 +96,7 @@
           "mode": "id",
           "value": "tbl8HCdgugwL3SZjy"
         },
-        "filterByFormula": "={{ \"FIND('\" + String($json.Title || '').replace(/'/g, \"\\\\'\") + \"', ARRAYJOIN({Story}))>0\" }}",
+        "filterByFormula": "={{ \"FIND('\" + String($('Fetch Approved Stories').first().json.Title || '').replace(/'/g, \"\\\\'\") + \"', ARRAYJOIN({Story}))>0\" }}",
         "options": {}
       },
       "id": "c016b98b-e6d6-479a-baad-badace0b2bc0",
@@ -104,8 +104,8 @@
       "type": "n8n-nodes-base.airtable",
       "typeVersion": 2.1,
       "position": [
-        960,
-        304
+        1184,
+        256
       ],
       "retryOnFail": true,
       "maxTries": 3,
@@ -115,11 +115,12 @@
           "id": "viMKJjf6zTwCwyy0",
           "name": "Airtable Personal Access Token account"
         }
-      }
+      },
+      "alwaysOutputData": true
     },
     {
       "parameters": {
-        "jsCode": "const story = $('Fetch Approved Stories').first().json;\nconst fetched = $('Fetch Linked Assets').all().map(x => x.json);\nconst downloaded = $input.all().map(x => x.json);\nconst byIndex = new Map();\nfor (let i = 0; i < fetched.length; i++) {\n  const a = { ...fetched[i], imageBase64: (downloaded[i] && downloaded[i].imageBase64) || '' };\n  const idx = Number(a['Slide Index']);\n  if (idx >= 1 && idx <= 7) {\n    const current = byIndex.get(idx);\n    if (!current || (!current.imageBase64 && a.imageBase64)) byIndex.set(idx, a);\n  }\n}\nconst assets = [...byIndex.entries()].sort((a, b) => a[0] - b[0]).map(([, a]) => a);\nif (assets.length === 0) throw new Error('No Assets with Slide Index 1-7 found for Story ' + story.id);\nconst missingImageSlides = assets.filter((asset) => !String(asset.imageBase64 || '').trim());\nif (missingImageSlides.length) {\n  const slideNumbers = missingImageSlides.map((asset) => asset['Slide Index']).join(', ');\n  throw new Error('Missing image attachments for slide(s) ' + slideNumbers + '. WF4 stopped before rendering or publishing; check Airtable File or Firebase Storage.');\n}\nreturn [{\n  json: {\n    storyId: story.id,\n    title: story.Title,\n    pillar: story.Pillar,\n    story,\n    assets,\n    xThread: {\n      post1: (story.Title || '') + ' — ' + (story.Glance || ''),\n      post2: (story.Remember || '') + ' (1/2 → 2/2)'\n    }\n  }\n}];"
+        "jsCode": "const story = $('Fetch Approved Stories').first().json;\nconst fetched = $('Select Asset Source').all().map(x => x.json);\nconst downloaded = $input.all().map(x => x.json);\nconst byIndex = new Map();\nfor (let i = 0; i < fetched.length; i++) {\n  const a = { ...fetched[i], imageBase64: (downloaded[i] && downloaded[i].imageBase64) || '' };\n  const idx = Number(a['Slide Index']);\n  if (idx >= 1 && idx <= 7) {\n    const current = byIndex.get(idx);\n    if (!current || (!current.imageBase64 && a.imageBase64)) byIndex.set(idx, a);\n  }\n}\nconst assets = [...byIndex.entries()].sort((a, b) => a[0] - b[0]).map(([, a]) => a);\nif (assets.length === 0) throw new Error('No Assets with Slide Index 1-7 found for Story ' + story.id);\nconst missingImageSlides = assets.filter((asset) => !String(asset.imageBase64 || '').trim());\nif (missingImageSlides.length) {\n  const slideNumbers = missingImageSlides.map((asset) => asset['Slide Index']).join(', ');\n  throw new Error('Missing image attachments for slide(s) ' + slideNumbers + '. WF4 stopped before rendering or publishing; check Airtable File or Firebase Storage.');\n}\nreturn [{\n  json: {\n    storyId: story.id,\n    title: story.Title,\n    pillar: story.Pillar,\n    story,\n    assets,\n    xThread: {\n      post1: (story.Title || '') + ' — ' + (story.Glance || ''),\n      post2: (story.Remember || '') + ' (1/2 → 2/2)'\n    }\n  }\n}];"
       },
       "id": "6088e784-1903-47cf-aeb8-725ca330b984",
       "name": "Validate & Build Carousel Payload",
@@ -272,7 +273,7 @@
     },
     {
       "parameters": {
-        "url": "={{ $json.File && $json.File[0] && $json.File[0].url ? $json.File[0].url : 'http://127.0.0.1:5695/api/storage/assets/' + encodeURIComponent($json.id) }}",
+        "url": "={{ $json.storageObjectPath ? 'http://127.0.0.1:5695/api/storage/objects?path=' + encodeURIComponent($json.storageObjectPath) : ($json.File && $json.File[0] ? $json.File[0].url : '') }}",
         "options": {
           "response": {
             "response": {
@@ -449,6 +450,104 @@
         }
       },
       "onError": "continueRegularOutput"
+    },
+    {
+      "id": "8ce6a73b-ecd7-4ce4-9595-84b72a28f5c9",
+      "name": "Fetch Firebase Manifest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        96
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://127.0.0.1:5695/api/storage/manifests/' + encodeURIComponent($('Fetch Approved Stories').first().json.id) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "c8fced64-b8f3-4ea5-8a3a-f31a7ebbf738",
+      "name": "Has Firebase Manifest?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1184,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8b98af76-9435-4854-82d7-0c3c49b01ecd",
+              "leftValue": "={{ Array.isArray($json.slides) && $json.slides.length >= 4 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0ca7adab-3649-4c2f-ac37-e87a91702c00",
+      "name": "Expand Firebase Manifest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        -32
+      ],
+      "parameters": {
+        "jsCode": "const manifest = $input.first().json;\nconst slides = Array.isArray(manifest.slides) ? manifest.slides : [];\nif (slides.length < 4 || slides.length > 7) throw new Error('Firebase manifest must contain 4 to 7 slides');\nreturn slides.map((slide, index) => {\n  const slideIndex = Number(slide.slideIndex ?? slide['Slide Index']);\n  if (!Number.isInteger(slideIndex) || slideIndex < 1 || slideIndex > 7 || !slide.objectPath) throw new Error('Invalid slide in Firebase manifest at position ' + (index + 1));\n  return { json: { ...slide, Story: [manifest.storyId], 'Slide Index': slideIndex, storageObjectPath: slide.objectPath }, pairedItem: { item: 0 } };\n});"
+      }
+    },
+    {
+      "id": "0cce98c9-c025-4ed0-99e9-d9f2876bbacc",
+      "name": "Keep Legacy Airtable Assets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        224
+      ],
+      "parameters": {
+        "jsCode": "const rows = $input.all();\nconst valid = rows.map((item, index) => ({ item, index })).filter(({ item }) => Array.isArray(item.json?.File) && item.json.File[0]?.url);\nif (!valid.length) throw new Error('No Firebase manifest or legacy Airtable attachments found for Story ' + $('Fetch Approved Stories').first().json.id);\nreturn valid.map(({ item, index }) => ({ json: { ...item.json, storageObjectPath: '' }, pairedItem: { item: index } }));"
+      }
+    },
+    {
+      "id": "9f308fa2-8891-4bea-b974-8affe286c773",
+      "name": "Select Asset Source",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1632,
+        96
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item, index) => ({ json: { ...item.json, storageObjectPath: item.json.storageObjectPath || item.json.objectPath || '' }, pairedItem: { item: index } }));"
+      }
     }
   ],
   "connections": {
@@ -489,7 +588,7 @@
       "main": [
         [
           {
-            "node": "Fetch Linked Assets",
+            "node": "Fetch Firebase Manifest",
             "type": "main",
             "index": 0
           }
@@ -500,7 +599,7 @@
       "main": [
         [
           {
-            "node": "Download Asset Image",
+            "node": "Keep Legacy Airtable Assets",
             "type": "main",
             "index": 0
           }
@@ -643,6 +742,68 @@
         [
           {
             "node": "Render Carousel Slides",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Firebase Manifest": {
+      "main": [
+        [
+          {
+            "node": "Has Firebase Manifest?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Firebase Manifest?": {
+      "main": [
+        [
+          {
+            "node": "Expand Firebase Manifest",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch Linked Assets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand Firebase Manifest": {
+      "main": [
+        [
+          {
+            "node": "Select Asset Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Legacy Airtable Assets": {
+      "main": [
+        [
+          {
+            "node": "Select Asset Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Asset Source": {
+      "main": [
+        [
+          {
+            "node": "Download Asset Image",
             "type": "main",
             "index": 0
           }
