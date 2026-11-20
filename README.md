@@ -52,6 +52,8 @@ flowchart LR
 
 **Output:** Selected assets with source URLs, licence data, attributions, confidence, and review status. Failed downloads and unresolved image matches are recorded for follow-up rather than silently passing through.
 
+**Asset storage:** Airtable stores Asset metadata, story links, source URLs, licences, and credits. Image bytes are stored as private objects in Firebase Storage at an object path derived from the Airtable Asset record ID; WF4 retrieves them through the loopback-only Studio service. Existing Airtable `File` attachments remain supported during migration. Research images do not receive public Firebase download tokens.
+
 ### WF4 — Carousel production and publishing
 
 **Purpose:** Converts an approved story and its verified assets into platform-ready social content.

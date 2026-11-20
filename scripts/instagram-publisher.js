@@ -144,6 +144,134 @@ async function deleteFromFirebaseStorage({ accessToken, bucket, objectPath }) {
   });
 }
 
+function getPrivateAssetObjectPath(assetId) {
+  const id = String(assetId || '');
+  if (!/^rec[A-Za-z0-9]{10,20}$/.test(id)) {
+    throw new Error('Invalid Airtable Asset record ID');
+  }
+  return `assets/${id}/image`;
+}
+
+async function getPrivateAssetObjectMetadata({ accessToken, bucket, objectPath }) {
+  const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (res.status === 404) return null;
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(`Firebase Storage metadata lookup failed (${res.status}): ${payload.error?.message || 'Unknown error'}`);
+  }
+  return payload;
+}
+
+/**
+ * Store a private workflow asset without creating a Firebase download token.
+ * The Airtable Asset record ID is part of the object path, so an upload retry
+ * is idempotent: an identical object is accepted, while different bytes are
+ * never silently written over an existing Asset.
+ */
+async function uploadPrivateAssetToFirebaseStorage({
+  accessToken,
+  bucket,
+  assetId,
+  storyId,
+  slideIndex,
+  filename,
+  contentType,
+  buffer,
+}) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new Error('Firebase Storage upload requires a non-empty Buffer');
+  }
+  const objectPath = getPrivateAssetObjectPath(assetId);
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  const safeFilename = path.basename(String(filename || 'image'));
+  const metadataJson = JSON.stringify({
+    name: objectPath,
+    contentType,
+    metadata: {
+      assetId: String(assetId),
+      storyId: String(storyId || ''),
+      slideIndex: String(slideIndex || ''),
+      filename: safeFilename,
+      sha256,
+      storageProvider: 'firebase-storage',
+    },
+  });
+  const boundary = `----whPrivateBoundary${crypto.randomBytes(12).toString('hex')}`;
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataJson}\r\n--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`,
+    'utf8'
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+  const body = Buffer.concat([head, buffer, tail]);
+  const uploadUrl = new URL(`https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(bucket)}/o`);
+  uploadUrl.searchParams.set('uploadType', 'multipart');
+  uploadUrl.searchParams.set('ifGenerationMatch', '0');
+
+  const res = await fetch(uploadUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+      'Content-Length': String(body.length),
+    },
+    body,
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (res.status === 412) {
+    const existing = await getPrivateAssetObjectMetadata({ accessToken, bucket, objectPath });
+    if (existing?.metadata?.sha256 === sha256) {
+      return {
+        assetId: String(assetId),
+        objectPath,
+        sha256,
+        size: Number(existing.size || buffer.length),
+        contentType: existing.contentType || contentType,
+        generation: existing.generation || null,
+        alreadyPresent: true,
+      };
+    }
+    throw new Error('A different Firebase Storage object already exists for this Asset; refusing to overwrite it');
+  }
+  if (!res.ok) {
+    throw new Error(`Firebase Storage private upload failed (${res.status}): ${payload.error?.message || 'Unknown error'}`);
+  }
+  return {
+    assetId: String(assetId),
+    objectPath,
+    sha256,
+    size: Number(payload.size || buffer.length),
+    contentType: payload.contentType || contentType,
+    generation: payload.generation || null,
+    alreadyPresent: false,
+  };
+}
+
+async function downloadPrivateAssetFromFirebaseStorage({ accessToken, bucket, assetId }) {
+  const objectPath = getPrivateAssetObjectPath(assetId);
+  const url = `https://storage.googleapis.com/download/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}?alt=media`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (res.status === 404) {
+    const err = new Error(`Firebase Storage image not found for Asset ${assetId}`);
+    err.statusCode = 404;
+    throw err;
+  }
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`Firebase Storage download failed (${res.status}): ${detail.slice(0, 300) || 'Unknown error'}`);
+  }
+  return {
+    buffer: Buffer.from(await res.arrayBuffer()),
+    contentType: res.headers.get('content-type') || 'application/octet-stream',
+    size: Number(res.headers.get('content-length') || 0),
+    objectPath,
+  };
+}
+
 function getSlideFiles(storyId) {
   if (!fs.existsSync(RENDERS_DIR)) return [];
   const prefix = `${storyId}_slide_`;
@@ -355,5 +483,8 @@ module.exports = {
   getGoogleAccessToken,
   uploadBufferToFirebaseStorage,
   deleteFromFirebaseStorage,
+  getPrivateAssetObjectPath,
+  uploadPrivateAssetToFirebaseStorage,
+  downloadPrivateAssetFromFirebaseStorage,
   publishStoryToInstagram,
 };

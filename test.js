@@ -171,3 +171,57 @@ assert.ok(wf1DiscoveryCode.includes('runOpts.performanceContext'), 'WF1 must rea
 assert.ok(wf1DiscoveryCode.includes('performanceContext,'), 'WF1 prompt must receive aggregate performance context');
 assert.ok(studioApp.includes('/performance`'), 'Studio must save snapshots through the performance endpoint');
 console.log('Post-performance feedback checks passed.');
+
+// Research images live in private Firebase Storage; Airtable keeps Asset metadata.
+const {
+  getPrivateAssetObjectPath,
+  uploadPrivateAssetToFirebaseStorage,
+} = require('./scripts/instagram-publisher.js');
+assert.strictEqual(getPrivateAssetObjectPath('rec12345678901234'), 'assets/rec12345678901234/image');
+assert.throws(() => getPrivateAssetObjectPath('../public'), /Invalid Airtable Asset record ID/);
+assert.ok(!uploadPrivateAssetToFirebaseStorage.toString().includes('firebaseStorageDownloadTokens'), 'research assets must not receive permanent public download tokens');
+const wf3cRaw = JSON.parse(fs.readFileSync(path.join(__dirname, 'n8n', 'WF3c-research-slide-images.json'), 'utf8'));
+const wf3c = Array.isArray(wf3cRaw) ? wf3cRaw[0] : wf3cRaw;
+const wf3cAssetBuilder = wf3c.nodes.find((node) => node.name === 'Build Assets Record');
+const wf3cCreateAsset = wf3c.nodes.find((node) => node.name === 'Create Asset');
+const wf3cFirebaseUpload = wf3c.nodes.find((node) => node.name === 'Upload Asset to Firebase Storage');
+assert.strictEqual(wf3c.nodes.find((node) => node.name === 'Save File'), undefined, 'WF3c must not stage research images on the local filesystem');
+assert.strictEqual(wf3c.nodes.find((node) => node.name === 'Read Saved Image'), undefined, 'WF3c must keep downloaded image bytes in memory');
+assert.strictEqual(wf3c.connections['Successful Image Downloads'].main[0][0].node, 'Build Assets Record');
+assert.ok(wf3cAssetBuilder.parameters.jsCode.includes('const s=x.json;'), 'Asset builder must use the verified incoming binary item');
+assert.ok(wf3cFirebaseUpload.parameters.url.endsWith('/api/storage/assets'), 'WF3c must upload through the local private-storage bridge');
+assert.ok(wf3cFirebaseUpload.parameters.jsonBody.includes('storageUpload.file'), 'WF3c must send image bytes to private storage');
+assert.strictEqual(wf3cCreateAsset.retryOnFail, false, 'Airtable Asset creation must not blindly auto-retry');
+assert.ok(!Object.hasOwn(wf3cCreateAsset.parameters.columns.value, 'File'), 'Airtable Asset rows must not upload image attachments');
+const wf4Download = wf4.nodes.find((node) => node.name === 'Download Asset Image');
+const wf4ValidateCode = wf4.nodes.find((node) => node.name === 'Validate & Build Carousel Payload').parameters.jsCode;
+assert.ok(wf4Download.parameters.url.includes('/api/storage/assets/'), 'WF4 must download private Firebase images by Asset ID');
+assert.ok(wf4Download.parameters.url.includes('$json.File'), 'WF4 must continue to support existing Airtable attachment records');
+assert.ok(wf4ValidateCode.includes('Missing image attachments for slide(s)'), 'WF4 must stop if neither Storage nor a legacy File attachment provides an image');
+assert.ok(serverCode.includes('Storage access is restricted to this machine'), 'Private Storage endpoints must accept loopback requests only');
+assert.ok(serverCode.includes('MAX_FIREBASE_ASSET_BYTES'), 'Private Storage endpoint must enforce an upload-size limit');
+console.log('Private Firebase asset storage checks passed.');
+
+// Gemini may return its valid per-slide decisions as either an object or a bare JSON array.
+const wf3cWorkflow = Array.isArray(JSON.parse(fs.readFileSync(path.join(__dirname, 'n8n', 'WF3c-research-slide-images.json'), 'utf8')))
+  ? JSON.parse(fs.readFileSync(path.join(__dirname, 'n8n', 'WF3c-research-slide-images.json'), 'utf8'))[0]
+  : JSON.parse(fs.readFileSync(path.join(__dirname, 'n8n', 'WF3c-research-slide-images.json'), 'utf8'));
+const applyChoiceCode = wf3cWorkflow.nodes.find((node) => node.name === 'Apply Choice').parameters.jsCode;
+const runApplyChoice = new Function('$input', '$', applyChoiceCode);
+const choiceSlides = [{
+  slide_index: 1,
+  subject: 'Museum artifact',
+  candidates: [{ pageid: 123, downloadUrl: 'https://upload.wikimedia.org/example.jpg' }]
+}];
+const arrayChoiceResponse = [{
+  slide_index: 1,
+  chosen_pageid: 123,
+  confidence: 'high',
+  reason: 'The image shows the requested artifact.'
+}];
+const applyInput = { first: () => ({ json: { content: { parts: [{ text: JSON.stringify(arrayChoiceResponse) }] } } }) };
+const applyLookup = () => ({ first: () => ({ json: { slides: choiceSlides } }) });
+const appliedChoices = runApplyChoice(applyInput, applyLookup);
+assert.strictEqual(appliedChoices[0].json.chosen.pageid, 123, 'WF3c must parse Gemini bare-array JSON responses');
+assert.strictEqual(appliedChoices[0].json.result, 'selected', 'WF3c must preserve the selected candidate after array parsing');
+console.log('Gemini array-response parsing checks passed.');

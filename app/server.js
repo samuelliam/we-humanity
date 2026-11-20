@@ -7,7 +7,14 @@ const os = require('os');
 const path = require('path');
 const { execFile, execFileSync } = require('child_process');
 const crypto = require('crypto');
-const { loadDotEnv, publishStoryToInstagram } = require('../scripts/instagram-publisher');
+const {
+  loadDotEnv,
+  loadServiceAccount,
+  getGoogleAccessToken,
+  uploadPrivateAssetToFirebaseStorage,
+  downloadPrivateAssetFromFirebaseStorage,
+  publishStoryToInstagram,
+} = require('../scripts/instagram-publisher');
 const { getTikTokAuthUrl, exchangeTikTokCode, readTikTokToken, publishStoryToTikTok } = require('../scripts/tiktok-publisher');
 
 loadDotEnv();
@@ -29,6 +36,8 @@ const PIPELINE_STAGES = [
 ];
 const STALL_THRESHOLDS_SEC = { WF1: 8 * 60, WF2: 8 * 60, WF3c: 12 * 60, WF4: 8 * 60 };
 const N8N_UI_BASE_URL = (process.env.N8N_BASE_URL || 'http://127.0.0.1:5678').replace(/\/+$/, '');
+const MAX_FIREBASE_ASSET_BYTES = 12 * 1024 * 1024;
+const MAX_FIREBASE_ASSET_JSON_BYTES = 20 * 1024 * 1024;
 
 let currentPipelineRun = null;
 let currentChild = null;
@@ -36,6 +45,7 @@ let lastPipelineRun = null;
 let runSeq = 1;
 let runnerHealthCache = { checkedAt: 0, available: false };
 const executionDiagnosticsCache = new Map();
+let firebaseAccessTokenCache = { token: '', expiresAt: 0 };
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -870,6 +880,63 @@ function readJsonBody(req) {
   });
 }
 
+function readJsonBodyLimited(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let tooLarge = false;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        tooLarge = true;
+        chunks.length = 0;
+        return;
+      }
+      if (!tooLarge) chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (tooLarge) {
+        const err = new Error('Storage upload request is too large');
+        err.statusCode = 413;
+        reject(err);
+        return;
+      }
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8').trim();
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        const err = new Error('Storage upload request must be valid JSON');
+        err.statusCode = 400;
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function isLoopbackRequest(req) {
+  const address = req.socket?.remoteAddress || '';
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
+let firebaseServiceAccountCache = null;
+async function getFirebaseStorageAuth() {
+  if (!firebaseServiceAccountCache) firebaseServiceAccountCache = loadServiceAccount();
+  if (firebaseAccessTokenCache.token && Date.now() < firebaseAccessTokenCache.expiresAt) {
+    return { serviceAccount: firebaseServiceAccountCache, accessToken: firebaseAccessTokenCache.token };
+  }
+  const accessToken = await getGoogleAccessToken(firebaseServiceAccountCache);
+  firebaseAccessTokenCache = {
+    token: accessToken,
+    expiresAt: Date.now() + 50 * 60 * 1000,
+  };
+  return { serviceAccount: firebaseServiceAccountCache, accessToken };
+}
+
+function getFirebaseStorageBucket(serviceAccount) {
+  return process.env.FIREBASE_STORAGE_BUCKET || `${serviceAccount.project_id}.firebasestorage.app`;
+}
+
 function runN8nWorkflow(workflowId, onDone) {
   return execFile(N8N_BIN, ['execute', `--id=${workflowId}`, '--rawOutput'], {
     cwd: ROOT_DIR,
@@ -1047,6 +1114,83 @@ function stopPipeline() {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   const pathname = decodeURIComponent(url.pathname);
+
+  if ((req.method === 'GET' || req.method === 'POST') && pathname.startsWith('/api/storage/')) {
+    if (!isLoopbackRequest(req)) return sendJson(res, 403, { error: 'Storage access is restricted to this machine' });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/storage/assets') {
+    let body;
+    try {
+      body = await readJsonBodyLimited(req, MAX_FIREBASE_ASSET_JSON_BYTES);
+    } catch (err) {
+      return sendJson(res, err.statusCode || 400, { error: err.message || 'Invalid storage upload request' });
+    }
+
+    const assetId = String(body.assetId || '');
+    const storyId = String(body.storyId || '');
+    const slideIndex = Number(body.slideIndex);
+    const contentType = String(body.contentType || '').toLowerCase();
+    const filename = path.basename(String(body.filename || 'image'));
+    const encodedFile = String(body.file || '');
+    if (!/^rec[A-Za-z0-9]{10,20}$/.test(assetId) || !/^rec[A-Za-z0-9]{10,20}$/.test(storyId)) {
+      return sendJson(res, 400, { error: 'A valid Story ID and Asset ID are required' });
+    }
+    if (!Number.isInteger(slideIndex) || slideIndex < 1 || slideIndex > 7) {
+      return sendJson(res, 400, { error: 'Slide Index must be between 1 and 7' });
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/tiff'].includes(contentType)) {
+      return sendJson(res, 400, { error: 'Unsupported image content type' });
+    }
+    if (!encodedFile || !/^[A-Za-z0-9+/]*={0,2}$/.test(encodedFile)) {
+      return sendJson(res, 400, { error: 'Image file must be valid base64 data' });
+    }
+    const buffer = Buffer.from(encodedFile, 'base64');
+    if (!buffer.length || buffer.toString('base64') !== encodedFile) {
+      return sendJson(res, 400, { error: 'Image file must be non-empty valid base64 data' });
+    }
+    if (buffer.length > MAX_FIREBASE_ASSET_BYTES) {
+      return sendJson(res, 413, { error: `Image exceeds the ${MAX_FIREBASE_ASSET_BYTES} byte Firebase upload limit` });
+    }
+
+    try {
+      const { serviceAccount, accessToken } = await getFirebaseStorageAuth();
+      const result = await uploadPrivateAssetToFirebaseStorage({
+        accessToken,
+        bucket: getFirebaseStorageBucket(serviceAccount),
+        assetId,
+        storyId,
+        slideIndex,
+        filename,
+        contentType,
+        buffer,
+      });
+      return sendJson(res, 200, result);
+    } catch (err) {
+      return sendJson(res, 502, { error: err.message || 'Firebase Storage upload failed' });
+    }
+  }
+
+  const privateAssetMatch = req.method === 'GET' && pathname.match(/^\/api\/storage\/assets\/(rec[A-Za-z0-9]{10,20})$/);
+  if (privateAssetMatch) {
+    try {
+      const { serviceAccount, accessToken } = await getFirebaseStorageAuth();
+      const result = await downloadPrivateAssetFromFirebaseStorage({
+        accessToken,
+        bucket: getFirebaseStorageBucket(serviceAccount),
+        assetId: privateAssetMatch[1],
+      });
+      res.writeHead(200, {
+        'Content-Type': result.contentType,
+        'Content-Length': result.buffer.length,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      return res.end(result.buffer);
+    } catch (err) {
+      return sendJson(res, err.statusCode || 502, { error: err.message || 'Firebase Storage download failed' });
+    }
+  }
 
   if (req.method === 'GET' && pathname === '/api/stories') {
     return sendJson(res, 200, { stories: getStories() });
