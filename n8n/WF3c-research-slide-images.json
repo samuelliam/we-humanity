@@ -57,7 +57,7 @@
       },
       {
         "parameters": {
-          "jsCode": "const s=$json; const prompt=\"You are planning the slides (between 4 and 7 slides) of a social carousel for WE, HUMANITY, a reverent but not stuffy series about human creativity, design and craftsmanship across both physical artifacts and digital/information design.\\n\\nStory title: {{title}}\\nPillar: {{pillar}}\\nGlance: {{glance}}\\nExplore: {{explore}}\\nDeep dive: {{deep_dive}}\\nRemember: {{remember}}\\n\\nRules:\\n- Between 4 and 7 slides: choose the count that best fits the story's distinct visual beats without padding. Follow a natural constraint-to-takeaway arc: Slide 1 (cover hook), Slide 2 (the hard constraint / historical context), Slide 3-N-1 (the exact mechanism, craft, or interface decision), and Final Slide (what it means / legacy).\\n- PREFER REAL ARCHIVAL PHOTOS ON EVERY SLIDE: Every slide MUST target a real, existing, photographed museum object, fragment, hardware specimen, interface sheet, or historical landmark on Wikimedia Commons or Openverse so all slides use authentic archival photography rather than AI synthesis whenever possible. Never request unphotographed hypothetical objects or generic stone slabs that force AI fallbacks when multiple views or fragments of the primary artifact exist in museum collections.\\n- REAL PHOTOS OF THE HERO ARTIFACT ON COVER & FINAL SLIDE: Slide 1 (cover) and the final slide (remember) MUST target the story's primary artifact, vessel, structure, hardware unit, or close-up detail itself with canonical English museum/archive search_queries. NEVER target a generic building exterior, storefront window, or unrelated café/street scene for the final slide.\\n- BRIGHT, CLEAR VISUALS: Favor bright, well-lit, recognizable views where structural or interface details are clearly visible — NEVER dark, muddy, silhouetted, or generic landscape textures.\\n- Give 2–3 `search_queries` that would find that exact subject on Wikimedia Commons (short, specific, English, using museum names or catalog terms where helpful, e.g. \\\"Antikythera Mechanism NAMA\\\", \\\"Antikythera Fragment C\\\").\\n- Do not invent facts. Do not write slide text or captions.\\n- Flag anything you are unsure exists as `\\\"verify\\\": true`.\\n\\nReturn ONLY JSON in this shape:\\n{\\\"slides\\\":[{\\\"slide_index\\\":1,\\\"slide_type\\\":\\\"cover|object|person|process|detail|remember\\\",\\\"subject\\\":\\\"...\\\",\\\"search_queries\\\":[\\\"...\\\",\\\"...\\\"],\\\"note\\\":\\\"\\\",\\\"verify\\\":false}, ... 4 to 7 items]}\\n\";return [{json:{...s,planningPrompt:prompt.replace(\"{{title}}\",s.Title).replace(\"{{pillar}}\",s.Pillar).replace(\"{{glance}}\",s.Glance).replace(\"{{explore}}\",s.Explore).replace(\"{{deep_dive}}\",s[\"Deep Dive\"]).replace(\"{{remember}}\",s.Remember)}}];"
+          "jsCode": "const s = $json;\nconst factualMode = s.editorialMode === 'factual-explainer-4';\nconst countRule = factualMode\n  ? 'Plan exactly 4 slides. Use this factual explainer order: (1) identify the subject, date and place; (2) explain the main visual encoding; (3) explain a second data layer or mechanism; (4) summarize what the artifact combines or demonstrates. Do not create a dramatic narrative arc.'\n  : 'Plan between 4 and 7 slides. Follow a natural constraint-to-takeaway arc: Slide 1 (cover hook), Slide 2 (the hard constraint / historical context), Slide 3-N-1 (the exact mechanism, craft, or interface decision), and Final Slide (what it means / legacy).';\nconst prompt = [\n  'You are planning slides for WE, HUMANITY, a series about human creativity, design and craftsmanship across physical artifacts and information design.',\n  factualMode ? 'Editorial mode: factual explainer. Use neutral, precise, instructional framing. Avoid drama, metaphors, suspense, emotional claims and invented motives.' : '',\n  countRule,\n  '',\n  'Story title: ' + (s.Title || ''),\n  'Pillar: ' + (s.Pillar || ''),\n  'Glance: ' + (s.Glance || ''),\n  'Explore: ' + (s.Explore || ''),\n  'Deep dive: ' + (s['Deep Dive'] || ''),\n  'Remember: ' + (s.Remember || ''),\n  '',\n  '- For each slide, identify a real, specific visual subject and provide 2–3 concise English search queries for Wikimedia Commons or Openverse.',\n  '- Prefer clear archival photographs, original diagrams, maps, interfaces or documented objects. Do not request generic illustrative scenes when the primary artifact can be shown.',\n  '- Do not invent facts or write slide copy. Flag uncertain subjects with \"verify\": true.',\n  '',\n  'Return ONLY JSON in this shape:',\n  factualMode\n    ? '{\"slides\":[{\"slide_index\":1,\"slide_type\":\"cover|object|person|process|detail|remember\",\"subject\":\"...\",\"search_queries\":[\"...\",\"...\"],\"note\":\"\",\"verify\":false}, ... exactly 4 items]}'\n    : '{\"slides\":[{\"slide_index\":1,\"slide_type\":\"cover|object|person|process|detail|remember\",\"subject\":\"...\",\"search_queries\":[\"...\",\"...\"],\"note\":\"\",\"verify\":false}, ... 4 to 7 items]}'\n].filter(Boolean).join('\\n');\nreturn [{ json: { ...s, planningPrompt: prompt } }];"
         },
         "id": "d68da0be-fd66-4733-802d-826c7e62217d",
         "name": "Build Planning Prompt",
@@ -107,7 +107,7 @@
       },
       {
         "parameters": {
-          "jsCode": "const x=$input.first().json;\nlet p=x;\nif(!Array.isArray(x)&&!x.slides){\nconst raw=(x.content?.parts?.map(p=>p.text||\"\").join(\"\")||x.text||x.output||\"\").replace(/```(?:json)?/g,\"\").trim();\np=JSON.parse(raw);\n}\nconst slides=Array.isArray(p)?p:p.slides;\nif(!Array.isArray(slides)||slides.length<4||slides.length>7)throw new Error(\"Invalid slide plan: expected 4 to 7 slides\");\nconst seen=new Set();\nreturn slides.map((s,i)=>{if(!Number.isInteger(s.slide_index)||s.slide_index<1||s.slide_index>slides.length||seen.has(s.slide_index)||!s.subject||!s.slide_type||!Array.isArray(s.search_queries)||s.search_queries.length<2||s.search_queries.length>3||s.search_queries.some(q=>typeof q!==\"string\"||!q.trim()))throw new Error(\"Invalid slide plan entry \"+(i+1));seen.add(s.slide_index);return {json:s,pairedItem:{item:0}};});"
+          "jsCode": "const x = $input.first().json;\nlet parsed = x;\nif (!Array.isArray(x) && !x.slides) {\n  const raw = (x.content?.parts?.map(p => p.text || '').join('') || x.text || x.output || '').replace(/```(?:json)?/g, '').trim();\n  parsed = JSON.parse(raw);\n}\nconst slides = Array.isArray(parsed) ? parsed : parsed.slides;\nconst profile = $('Resolve Carousel Profile').first().json || {};\nconst factualMode = profile.mode === 'factual-explainer-4';\nif (!Array.isArray(slides) || (factualMode ? slides.length !== 4 : slides.length < 4 || slides.length > 7)) {\n  throw new Error(factualMode ? 'Invalid factual-explainer plan: expected exactly 4 slides' : 'Invalid slide plan: expected 4 to 7 slides');\n}\nconst seen = new Set();\nreturn slides.map((s, i) => {\n  if (!Number.isInteger(s.slide_index) || s.slide_index < 1 || s.slide_index > slides.length || seen.has(s.slide_index)\n    || !s.subject || !s.slide_type || !Array.isArray(s.search_queries) || s.search_queries.length < 2 || s.search_queries.length > 3\n    || s.search_queries.some(q => typeof q !== 'string' || !q.trim())) throw new Error('Invalid slide plan entry ' + (i + 1));\n  seen.add(s.slide_index);\n  return { json: s, pairedItem: { item: 0 } };\n});"
         },
         "id": "b32afe51-6f57-423a-a23c-0294011e70c4",
         "name": "Validate Plan",
@@ -1052,7 +1052,7 @@
           -144
         ],
         "parameters": {
-          "jsCode": "const story = $('Get Next Story').first().json;\nconst imageRunId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);\nreturn [{ json: { ...story, imageRunId } }];"
+          "jsCode": "const story = $('Get Next Story').first().json;\nconst profile = $('Resolve Carousel Profile').first().json || {};\nconst editorialMode = profile.mode === 'factual-explainer-4' ? profile.mode : 'legacy';\nconst imageRunId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);\nreturn [{ json: { ...story, imageRunId, editorialMode, plannedSlideCount: editorialMode === 'factual-explainer-4' ? 4 : null } }];"
         }
       },
       {
@@ -1120,6 +1120,36 @@
         "retryOnFail": true,
         "maxTries": 2,
         "waitBetweenTries": 2000
+      },
+      {
+        "id": "ff45125b-66a7-4a40-a8ab-ad2dbf52bf34",
+        "name": "Read Carousel Profile",
+        "type": "n8n-nodes-base.readWriteFile",
+        "typeVersion": 1,
+        "position": [
+          224,
+          400
+        ],
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput",
+        "parameters": {
+          "operation": "read",
+          "fileSelector": "/Users/admin/Documents/My Workspace/we-humanity-wf3c/config/carousel-profile.json",
+          "options": {}
+        }
+      },
+      {
+        "id": "ecdcff53-4efe-44ed-9cc8-bf2066fe4c37",
+        "name": "Resolve Carousel Profile",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          448,
+          400
+        ],
+        "parameters": {
+          "jsCode": "const item = $input.first();\nlet profile = {};\ntry {\n  if (item?.binary?.data) {\n    const buffer = await this.helpers.getBinaryDataBuffer(0, 'data');\n    profile = JSON.parse(buffer.toString('utf8')) || {};\n  }\n} catch {}\nconst mode = profile.mode === 'factual-explainer-4' ? 'factual-explainer-4' : 'legacy';\nreturn [{ json: { mode, source: 'config/carousel-profile.json' } }];"
+        }
       }
     ],
     "connections": {
@@ -1543,7 +1573,7 @@
         "main": [
           [
             {
-              "node": "Fetch Existing Firebase Manifest",
+              "node": "Read Carousel Profile",
               "type": "main",
               "index": 0
             }
@@ -1697,6 +1727,28 @@
           [
             {
               "node": "Trigger WF4 Render",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read Carousel Profile": {
+        "main": [
+          [
+            {
+              "node": "Resolve Carousel Profile",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Resolve Carousel Profile": {
+        "main": [
+          [
+            {
+              "node": "Fetch Existing Firebase Manifest",
               "type": "main",
               "index": 0
             }

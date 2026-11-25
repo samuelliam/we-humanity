@@ -197,7 +197,7 @@ assert.ok(wf3cFirebaseUpload.parameters.url.endsWith('/api/storage/story-slides'
 assert.ok(wf3cFirebaseUpload.parameters.jsonBody.includes('storageUpload.file'), 'WF3c must send image bytes to private storage');
 assert.ok(wf3c.nodes.some((node) => node.name === 'Build Firebase Manifest'), 'WF3c must prepare a single per-story asset manifest');
 assert.ok(wf3c.nodes.some((node) => node.name === 'Commit Firebase Manifest'), 'WF3c must commit the manifest only after image uploads are verified');
-assert.ok(wf3c.connections['Get Next Story'].main[0][0].node === 'Fetch Existing Firebase Manifest', 'WF3c must reuse a committed manifest for an existing Story');
+assert.ok(wf3c.connections['Resolve Carousel Profile'].main[0][0].node === 'Fetch Existing Firebase Manifest', 'WF3c must reuse a committed manifest after resolving the editorial profile');
 const wf4Download = wf4.nodes.find((node) => node.name === 'Download Asset Image');
 const wf4ValidateCode = wf4.nodes.find((node) => node.name === 'Validate & Build Carousel Payload').parameters.jsCode;
 assert.ok(wf4.nodes.some((node) => node.name === 'Fetch Firebase Manifest'), 'WF4 must load per-story slide metadata from Firebase');
@@ -209,6 +209,54 @@ assert.ok(serverCode.includes('Storage access is restricted to this machine'), '
 assert.ok(serverCode.includes('MAX_FIREBASE_ASSET_BYTES'), 'Private Storage endpoint must enforce an upload-size limit');
 assert.ok(serverCode.includes('/api/storage/story-slides') && serverCode.includes('/api/storage/manifests'), 'Studio must provide authenticated image and manifest routes for WF3c');
 console.log('Private Firebase asset storage checks passed.');
+
+// Reversible factual carousel profile: newly researched stories use four slides
+// with neutral explanatory copy; "legacy" returns both workflows to their old prompts.
+const editorialProfile = JSON.parse(fs.readFileSync(path.join(__dirname, 'config', 'carousel-profile.json'), 'utf8'));
+assert.strictEqual(editorialProfile.mode, 'factual-explainer-4', 'The reversible workflow profile should currently enable factual four-slide explainers');
+const wf3cProfileReader = wf3c.nodes.find((node) => node.name === 'Read Carousel Profile');
+const wf3cProfileResolver = wf3c.nodes.find((node) => node.name === 'Resolve Carousel Profile');
+const wf3cPlanPrompt = wf3c.nodes.find((node) => node.name === 'Build Planning Prompt').parameters.jsCode;
+const wf3cPlanValidator = wf3c.nodes.find((node) => node.name === 'Validate Plan').parameters.jsCode;
+assert.ok(wf3cProfileReader && wf3cProfileReader.onError === 'continueRegularOutput', 'WF3c must safely fall back if the profile file is unavailable');
+assert.ok(wf3cProfileResolver.parameters.jsCode.includes("'legacy'"), 'WF3c must default to the legacy profile if the config is missing or invalid');
+assert.strictEqual(wf3c.connections['Get Next Story'].main[0][0].node, 'Read Carousel Profile', 'WF3c must read the profile before planning assets');
+assert.ok(wf3cPlanPrompt.includes('Plan exactly 4 slides') && wf3cPlanPrompt.includes('editorialMode'), 'WF3c factual mode must plan exactly four assets');
+assert.ok(wf3cPlanPrompt.includes('Plan between 4 and 7 slides'), 'WF3c must retain the previous 4–7-slide planning mode for rollback');
+assert.ok(wf3cPlanValidator.includes('slides.length !== 4') && wf3cPlanValidator.includes('slides.length > 7'), 'WF3c must validate both factual and legacy slide-count rules');
+
+const wf4ProfileReader = wf4.nodes.find((node) => node.name === 'Read Carousel Profile');
+const wf4ProfileResolver = wf4.nodes.find((node) => node.name === 'Resolve Carousel Profile');
+const wf4CopyPrompt = wf4.nodes.find((node) => node.name === 'Build Copy Prompt').parameters.jsCode;
+const wf4DesignPrompt = wf4.nodes.find((node) => node.name === 'Build Design Prompt').parameters.jsCode;
+assert.ok(wf4ProfileReader && wf4ProfileReader.onError === 'continueRegularOutput', 'WF4 must safely fall back if the profile file is unavailable');
+assert.ok(wf4ProfileResolver.parameters.jsCode.includes("'legacy'"), 'WF4 must default to the legacy profile if the config is missing or invalid');
+assert.strictEqual(wf4.connections['Fetch Approved Stories'].main[0][0].node, 'Read Carousel Profile', 'WF4 must read the profile before building copy and design prompts');
+assert.ok(wf4CopyPrompt.includes('neutral, instructional voice') && wf4CopyPrompt.includes('narrative arc'), 'WF4 factual copy must explicitly use neutral explanatory language');
+assert.ok(wf4CopyPrompt.includes('if (profile.mode ===') && wf4CopyPrompt.includes('high-retention'), 'WF4 must retain the old copy prompt as a reversible fallback');
+assert.ok(wf4DesignPrompt.includes('Editorial mode: neutral factual explainer'), 'WF4 factual design must prioritize clear annotated visuals');
+const runPlanningPrompt = new Function('$json', wf3c.nodes.find((node) => node.name === 'Build Planning Prompt').parameters.jsCode);
+const factualPlanPrompt = runPlanningPrompt({ Title: 'Test Map', editorialMode: 'factual-explainer-4' })[0].json.planningPrompt;
+const legacyPlanPrompt = runPlanningPrompt({ Title: 'Test Map', editorialMode: 'legacy' })[0].json.planningPrompt;
+assert.ok(factualPlanPrompt.includes('Plan exactly 4 slides'), 'Factual WF3c prompt must request four slides');
+assert.ok(legacyPlanPrompt.includes('Plan between 4 and 7 slides'), 'Legacy WF3c prompt must remain available');
+const profileLookup = (mode) => () => ({ first: () => ({ json: { mode } }) });
+const runPlanValidation = new Function('$input', '$', wf3cPlanValidator);
+const validPlan = Array.from({ length: 4 }, (_, i) => ({
+  slide_index: i + 1,
+  subject: `Subject ${i + 1}`,
+  slide_type: i === 0 ? 'cover' : 'detail',
+  search_queries: [`subject ${i + 1}`, `archive subject ${i + 1}`],
+}));
+assert.strictEqual(runPlanValidation({ first: () => ({ json: { slides: validPlan } }) }, profileLookup('factual-explainer-4')).length, 4);
+assert.throws(() => runPlanValidation({ first: () => ({ json: { slides: validPlan.slice(0, 3) } }) }, profileLookup('factual-explainer-4')), /exactly 4 slides/);
+const runCopyPrompt = new Function('$input', '$', wf4CopyPrompt);
+const factualCopy = runCopyPrompt(
+  { first: () => ({ json: { story: { Title: 'Test Map' }, assets: validPlan.map((slide, i) => ({ 'Slide Index': i + 1, Name: slide.subject })) } }) },
+  profileLookup('factual-explainer-4'),
+)[0].json.copyPrompt;
+assert.ok(factualCopy.includes('neutral, instructional voice') && factualCopy.includes('exactly 4 slides'), 'Factual WF4 prompt must generate neutral four-slide copy');
+console.log('Reversible factual carousel profile checks passed.');
 
 // Gemini may return its valid per-slide decisions as either an object or a bare JSON array.
 const wf3cWorkflow = Array.isArray(JSON.parse(fs.readFileSync(path.join(__dirname, 'n8n', 'WF3c-research-slide-images.json'), 'utf8')))

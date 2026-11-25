@@ -77,6 +77,27 @@ TikTok strictly forbids `http://localhost` and `http://127.0.0.1` for Web Apps.
 
 ## 4. Operational Runbook
 
+### Reversible carousel editorial profile
+
+The current `config/carousel-profile.json` mode is `factual-explainer-4`.
+WF3c uses it to plan exactly four visuals for newly researched stories, and
+WF4 uses a neutral, instructional copy/design prompt. The mode is read at
+runtime. To roll back future runs, change the file to:
+
+```json
+{
+  "version": 1,
+  "mode": "legacy"
+}
+```
+
+The legacy setting restores the previous 4–7-slide planning and narrative-led
+copy prompt. This profile affects WF4's shared carousel outputs for Instagram,
+LinkedIn, X, and TikTok; it does not alter already-rendered or published posts.
+Existing stories with previously researched assets keep their current slide
+count if rerendered. No workflow execution or publication is part of changing
+this setting.
+
 ### Starting Background Services
 ```bash
 # 1. Start n8n

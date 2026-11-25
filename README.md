@@ -64,6 +64,8 @@ flowchart LR
 
 **Guardrail:** Publication remains behind a human approval step. Publishing status is recorded so retries do not duplicate posts when one platform succeeds and another fails.
 
+**Editorial profile:** `config/carousel-profile.json` currently enables the reversible `factual-explainer-4` profile. WF3c plans exactly four visuals for new stories; WF4 uses neutral, instructional copy and avoids dramatic narrative framing. To roll back, set `"mode": "legacy"` and future runs will use the previous 4–7-slide planning and copy prompts. The profile is read at runtime; already-rendered or published posts are not changed. WF4 shares carousel copy and slide renders across platforms, so the profile affects new shared outputs rather than TikTok alone. Existing stories with previously researched assets retain their existing slide count when rerendered.
+
 ## Why this is more than content generation
 
 The system connects models to bounded tools and stateful business data:
