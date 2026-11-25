@@ -229,11 +229,13 @@ const wf4ProfileReader = wf4.nodes.find((node) => node.name === 'Read Carousel P
 const wf4ProfileResolver = wf4.nodes.find((node) => node.name === 'Resolve Carousel Profile');
 const wf4CopyPrompt = wf4.nodes.find((node) => node.name === 'Build Copy Prompt').parameters.jsCode;
 const wf4DesignPrompt = wf4.nodes.find((node) => node.name === 'Build Design Prompt').parameters.jsCode;
+const wf4RenderCode = wf4.nodes.find((node) => node.name === 'Render Carousel Slides').parameters.jsCode;
 assert.ok(wf4ProfileReader && wf4ProfileReader.onError === 'continueRegularOutput', 'WF4 must safely fall back if the profile file is unavailable');
 assert.ok(wf4ProfileResolver.parameters.jsCode.includes("'legacy'"), 'WF4 must default to the legacy profile if the config is missing or invalid');
 assert.strictEqual(wf4.connections['Fetch Approved Stories'].main[0][0].node, 'Read Carousel Profile', 'WF4 must read the profile before building copy and design prompts');
 assert.ok(wf4CopyPrompt.includes('neutral, instructional voice') && wf4CopyPrompt.includes('narrative arc'), 'WF4 factual copy must explicitly use neutral explanatory language');
 assert.ok(wf4CopyPrompt.includes('if (profile.mode ===') && wf4CopyPrompt.includes('high-retention'), 'WF4 must retain the old copy prompt as a reversible fallback');
+assert.ok(wf4CopyPrompt.includes('short 3–6 word phrase only'), 'Factual CTA prompt must keep final-slide calls to action short');
 assert.ok(wf4DesignPrompt.includes('Editorial mode: neutral factual explainer'), 'WF4 factual design must prioritize clear annotated visuals');
 const runPlanningPrompt = new Function('$json', wf3c.nodes.find((node) => node.name === 'Build Planning Prompt').parameters.jsCode);
 const factualPlanPrompt = runPlanningPrompt({ Title: 'Test Map', editorialMode: 'factual-explainer-4' })[0].json.planningPrompt;
@@ -256,6 +258,57 @@ const factualCopy = runCopyPrompt(
   profileLookup('factual-explainer-4'),
 )[0].json.copyPrompt;
 assert.ok(factualCopy.includes('neutral, instructional voice') && factualCopy.includes('exactly 4 slides'), 'Factual WF4 prompt must generate neutral four-slide copy');
+assert.ok(factualCopy.includes('short 3–6 word phrase only'), 'Factual WF4 prompt must keep questions out of the slide CTA');
+assert.ok(wf4RenderCode.includes('function wrapCtaLines') && wf4RenderCode.includes('wrapCtaLines(cleanCta, 48, 2)'), 'WF4 must wrap or safely truncate long CTA text in rendered pills');
+
+const renderSlides = new Function('$input', '$', wf4RenderCode);
+const renderAssets = Array.from({ length: 4 }, (_, i) => ({
+  'Slide Index': i + 1,
+  Name: `Map detail ${i + 1}`,
+  Credit: 'Charles Minard',
+  License: 'Public domain',
+  imageBase64: 'aGVsbG8=',
+  imageMime: 'image/png',
+}));
+const renderPayload = {
+  storyId: 'rec12345678901234',
+  title: 'Test Map',
+  pillar: 'Form and function',
+  story: { id: 'rec12345678901234', Title: 'Test Map', Pillar: 'Form and function', Glance: 'A factual overview.', Remember: 'A concise takeaway.' },
+  assets: renderAssets,
+  xThread: { post1: 'Test map', post2: 'Factual takeaway' },
+};
+const longCta = 'Follow for concise explainers on design history. Which historical interface should we explain next?';
+const renderCopy = {
+  slides: Array.from({ length: 4 }, (_, i) => ({ slide_index: i + 1, headline: `Map detail ${i + 1}`, body: 'A concise factual explanation.' })),
+  cta: longCta,
+  instagram_caption: 'Test Map, information design history.',
+  linkedin_caption: 'Test Map.',
+  x_post_1: 'Test Map.',
+  x_post_2: 'A factual takeaway.',
+};
+const renderDesign = { theme_palette: 'archival-warm', slides: [] };
+const renderLookup = (payload, copy) => (name) => ({
+  first: () => ({ json: name === 'Validate & Build Carousel Payload' ? payload : copy }),
+});
+const photoRender = renderSlides(
+  { first: () => ({ json: renderDesign }) },
+  renderLookup(renderPayload, renderCopy),
+);
+const finalPhotoSvg = photoRender[3].json.svg;
+assert.ok(finalPhotoSvg.includes('height="74" rx="37"'), 'Photo CTA pill must expand vertically for wrapped copy');
+const photoCtaIndex = finalPhotoSvg.lastIndexOf('<rect x="0" y="0" width="');
+const photoCtaGroup = finalPhotoSvg.slice(photoCtaIndex, finalPhotoSvg.indexOf('</g>', photoCtaIndex));
+const photoCtaLines = [...photoCtaGroup.matchAll(/<text[^>]*>(.*?)<\/text>/g)].map((match) => match[1]);
+assert.strictEqual(photoCtaLines.length, 2, 'Long photo CTA must render on two lines');
+assert.ok(photoCtaLines.every((line) => line.length <= 48), 'Photo CTA lines must stay within the pill width');
+const cardPayload = { ...renderPayload, assets: renderAssets.map((asset) => ({ ...asset, imageBase64: '' })) };
+const cardRender = renderSlides(
+  { first: () => ({ json: renderDesign }) },
+  renderLookup(cardPayload, renderCopy),
+);
+const finalCardSvg = cardRender[3].json.svg;
+assert.ok(finalCardSvg.includes('height="74" rx="37"'), 'Card CTA pill must also expand vertically for wrapped copy');
 console.log('Reversible factual carousel profile checks passed.');
 
 // Gemini may return its valid per-slide decisions as either an object or a bare JSON array.
