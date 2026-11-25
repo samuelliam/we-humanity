@@ -44,9 +44,9 @@ Every story drafted in Airtable (`Stories` table) is written at four progressive
 
 When a story is adapted into a `1080×1350` (4:5 portrait) carousel for Instagram, LinkedIn, and X:
 
-**Active reversible profile:** `config/carousel-profile.json` currently selects `factual-explainer-4`. New stories are planned as exactly four slides, with neutral, instructional copy and annotated visuals. The profile is shared by WF4 across platforms. Set `"mode": "legacy"` to restore the previous 4–7-slide narrative-led prompts; existing rendered posts are not changed.
+**Active reversible profile:** `config/carousel-profile.json` currently selects `legacy`, restoring the previous 4–7-slide content format. Set `"mode": "factual-explainer-4"` to test the neutral, exactly four-slide explainer profile. The profile is shared by WF4 across platforms; existing rendered posts are not changed.
 
-The detailed slide anatomy below documents the legacy profile. The active factual profile replaces its hook-and-arc copy rules with a neutral four-slide explainer while retaining the brand palette, mobile readability, and source-credit requirements.
+The detailed slide anatomy below documents the legacy profile. The factual profile replaces its hook-and-arc copy rules with a neutral four-slide explainer while retaining the brand palette, mobile readability, and source-credit requirements.
 
 ### Slide Count & Pacing
 - **Legacy:** 4 to 7 slides, adapting to distinct visual beats. **Factual profile:** exactly 4 slides for newly researched stories.

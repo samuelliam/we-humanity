@@ -213,7 +213,7 @@ console.log('Private Firebase asset storage checks passed.');
 // Reversible factual carousel profile: newly researched stories use four slides
 // with neutral explanatory copy; "legacy" returns both workflows to their old prompts.
 const editorialProfile = JSON.parse(fs.readFileSync(path.join(__dirname, 'config', 'carousel-profile.json'), 'utf8'));
-assert.strictEqual(editorialProfile.mode, 'factual-explainer-4', 'The reversible workflow profile should currently enable factual four-slide explainers');
+assert.strictEqual(editorialProfile.mode, 'legacy', 'The workflow should currently use the previous 4–7-slide editorial profile');
 const wf3cProfileReader = wf3c.nodes.find((node) => node.name === 'Read Carousel Profile');
 const wf3cProfileResolver = wf3c.nodes.find((node) => node.name === 'Resolve Carousel Profile');
 const wf3cPlanPrompt = wf3c.nodes.find((node) => node.name === 'Build Planning Prompt').parameters.jsCode;
