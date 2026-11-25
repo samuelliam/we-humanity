@@ -16,6 +16,7 @@
 | **WE, HUMANITY Studio** | `http://127.0.0.1:5695` | Local web GUI to preview, review, trigger n8n, approve, publish to IG, send to TikTok, export Google Flow Reels, and restyle. | `app/server.js`, `app/public/` |
 | **Chromium Render Server** | `http://127.0.0.1:5690` | Headless Playwright/Puppeteer server converting SVG carousel slides into crisp `1080×1350` PNGs. | `scripts/render-server.js` |
 | **n8n Automation Engine** | `http://127.0.0.1:5678` | Pipeline orchestrator (`WF1` Research → `WF2` Draft → `WF3c` Image Finding → `WF4` Slide SVG Rendering). | `n8n/*.json` |
+| **Remotion video pilot** | `http://localhost:3001` (current preview) | Separate 9:16 Minard video prototype; local render only, not wired into WF4 or publishing. | `video/remotion-minard/` |
 | **Firebase Hosting** | `https://bywehumanity.web.app` | Public HTTPS hosting for Terms, Privacy, TikTok domain verification files, and OAuth callback relay. | `hosting/`, `firebase.json` |
 | **Firebase Storage** | `bywehumanity.firebasestorage.app` | Private persistent storage for researched slide images and per-story manifests; temporary public-token URLs are used only for Instagram/TikTok ingestion and cleaned up after publish. | `scripts/instagram-publisher.js`, `scripts/tiktok-publisher.js`, `app/server.js`, `n8n/WF3c-research-slide-images.json`, `n8n/WF4-social-carousel-publish.json` |
 

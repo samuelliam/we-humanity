@@ -1,0 +1,9 @@
+Charles Minard’s 1869 map of Napoleon’s 1812 Russian campaign combines troop strength, route, direction, dates and temperature.
+
+The tan ribbon marks the advance; black marks the retreat. Ribbon width represents troop numbers. The graph below the route shows temperatures below zero on the Réaumur scale.
+
+Follow for concise design-history explainers.
+
+#CharlesMinard #Napoleon1812 #DataVisualization #InformationDesign
+
+Source: Charles Minard, “Carte figurative des pertes successives en hommes de l’Armée Française dans la campagne de Russie 1812–1813” (1869), public domain, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Minard.png

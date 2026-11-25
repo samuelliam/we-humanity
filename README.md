@@ -66,6 +66,10 @@ flowchart LR
 
 **Editorial profile:** `config/carousel-profile.json` currently selects `legacy`, restoring the previous 4–7-slide planning and copy prompts. To try the factual four-slide format again, set `"mode": "factual-explainer-4"`. The profile is read at runtime; already-rendered or published posts are not changed. WF4 shares carousel copy and slide renders across platforms, so the profile affects shared outputs rather than TikTok alone. Existing stories with previously researched assets retain their existing slide count when rerendered.
 
+### Remotion video pilot
+
+`video/remotion-minard/` is a separate OpenCode/Remotion prototype for a silent, 24-second, 9:16 TikTok explainer using Charles Minard's public-domain chart. Preview it with `cd video/remotion-minard && npm install && npm run dev`; after human approval, `npm run render` creates `out/minard-tiktok.mp4`. It is not connected to WF4 and does not upload or publish.
+
 ## Why this is more than content generation
 
 The system connects models to bounded tools and stateful business data:
@@ -94,6 +98,7 @@ The system connects models to bounded tools and stateful business data:
 | Path | Purpose |
 | --- | --- |
 | [app/](app) | Local WE, HUMANITY Studio server and browser interface |
+| [video/remotion-minard/](video/remotion-minard) | Separate Remotion Studio project and local Minard TikTok video pilot |
 | [n8n/](n8n) | Sanitized workflow exports and import instructions |
 | [scripts/](scripts) | Carousel rendering, PNG conversion, and Instagram publishing helpers |
 | [licence-filter.js](licence-filter.js) | Deterministic Wikimedia Commons licence and image-metadata filtering |
