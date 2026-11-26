@@ -1,0 +1,262 @@
+{
+  "id": "WHWF5NarratedReel1",
+  "name": "WH - WF5 Story Video",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "075c5c77-612a-4ca2-86a1-6e2548990a91",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7f180efc-b7da-426a-9f12-975235e9c53e",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "ac7f2441-828b-41c9-9b12-6f18bdeb850d",
+      "name": "Fetch Studio Stories",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:5695/api/stories",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "f0598c13-d78f-4021-9b30-7c8d25118fa2",
+      "name": "Pick Approved Story",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const input = $('Execute Workflow Trigger').isExecuted ? ($('Execute Workflow Trigger').first().json || {}) : {};\nconst stories = $input.first().json.stories || [];\nconst wanted = stories.filter((s) => /^rec[A-Za-z0-9]{10,20}$/.test(s.storyId) && s.approved);\nconst story = input.storyId ? wanted.find((s) => s.storyId === input.storyId) : wanted.find((s) => !s.videoStatus);\nif (!story) return [];\nreturn [{ json: { storyId: story.storyId, title: story.title } }];"
+      }
+    },
+    {
+      "id": "07c01e8d-43fb-49ab-8591-3d603ef99a38",
+      "name": "Start Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://127.0.0.1:5695/api/stories/{{ $json.storyId }}/video",
+        "options": {
+          "timeout": 300000
+        }
+      }
+    },
+    {
+      "id": "0c71c1ce-8696-4952-a87a-240add431fed",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "amount": 30
+      },
+      "webhookId": "48462242-df92-4e8a-a090-f7d3218a35c7"
+    },
+    {
+      "id": "d2f893a2-c7f8-4b05-9ce7-2b8c67455564",
+      "name": "Check Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://127.0.0.1:5695/api/stories/{{ $('Pick Approved Story').first().json.storyId }}/video",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "32416465-5f6e-48b8-a8a2-27e6ea2960e5",
+      "name": "Still Working?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1b0c7435-c2ac-4471-988e-9162ee311056",
+              "leftValue": "={{ $json.status === 'running' && $runIndex < 120 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ddb078e1-ece3-4d5d-a808-ab542c7a3b4a",
+      "name": "Ready for Review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const v = $input.first().json;\nconst story = $('Pick Approved Story').first().json;\nif (v.status === 'running') throw new Error('The video for ' + story.title + ' was still being made after 60 minutes. Check Studio.');\nif (v.status !== 'ready') throw new Error('No video for ' + story.title + ': ' + (v.error || v.status));\nreturn [{ json: { storyId: story.storyId, title: story.title, status: 'ready for review', seconds: v.video.durationSec, agent: v.agent, review: 'http://127.0.0.1:5695/' } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Studio Stories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Studio Stories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Studio Stories": {
+      "main": [
+        [
+          {
+            "node": "Pick Approved Story",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Approved Story": {
+      "main": [
+        [
+          {
+            "node": "Start Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Video": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Check Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Video": {
+      "main": [
+        [
+          {
+            "node": "Still Working?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still Working?": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ready for Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

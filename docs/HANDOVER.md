@@ -78,6 +78,10 @@ TikTok strictly forbids `http://localhost` and `http://127.0.0.1` for Web Apps.
 
 ## 4. Operational Runbook
 
+### Story videos
+
+See "Story videos" in `README.md`. State lives in `renders/<storyId>.video.json`; the file, poster and scene source are `renders/<storyId>_video.*`. Work folders are in the system temp folder and are removed when a job ends (set `VIDEO_KEEP_WORK=1` to keep them). `n8n/WF5-story-video.json` replaces the old inactive WF5, whose endpoints never existed.
+
 ### Reversible carousel editorial profile
 
 The current `config/carousel-profile.json` mode is `legacy`, restoring the

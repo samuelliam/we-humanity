@@ -322,4 +322,7 @@ module.exports = {
   exchangeTikTokCode,
   readTikTokToken,
   publishStoryToTikTok,
+  getValidTikTokAccessToken,
+  pollTikTokStatus,
+  TIKTOK_API_BASE,
 };

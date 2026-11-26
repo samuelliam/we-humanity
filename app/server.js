@@ -5,7 +5,7 @@ const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFile, execFileSync } = require('child_process');
+const { execFile, execFileSync, spawn } = require('child_process');
 const crypto = require('crypto');
 const {
   loadDotEnv,
@@ -19,9 +19,14 @@ const {
   getPrivateStorageObjectMetadata,
   uploadPrivateStorageObject,
   downloadPrivateStorageObject,
+  getApprovalState,
   publishStoryToInstagram,
 } = require('../scripts/instagram-publisher');
 const { getTikTokAuthUrl, exchangeTikTokCode, readTikTokToken, publishStoryToTikTok } = require('../scripts/tiktok-publisher');
+
+const videoState = require('../scripts/video/state');
+const { carouselApproval, readMeta: readVideoMeta, sourceHash: videoSourceHash } = require('../scripts/video/brief');
+const { publishVideo, approveVideo, videoApproval, isPublishing, caption: videoCaption } = require('../scripts/video-publisher');
 
 loadDotEnv();
 
@@ -63,6 +68,7 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
+  '.mp4': 'video/mp4',
 };
 
 function sendJson(res, status, data) {
@@ -128,6 +134,21 @@ function querySqliteJson(sql) {
   }
 }
 
+/**
+ * Reads one execution's saved data. Plain output on purpose: `sqlite3 -json` takes about 17 seconds
+ * per MB to escape these records and would freeze Studio for minutes.
+ */
+function readExecutionData(executionId) {
+  const id = Number(executionId);
+  if (!Number.isSafeInteger(id) || id <= 0 || !fs.existsSync(N8N_DB)) return null;
+  try {
+    const sql = `SELECT data FROM execution_data WHERE executionId = ${id} AND length(data) < 20000000;`;
+    return execFileSync('sqlite3', ['-readonly', '-list', '-noheader', N8N_DB, sql], { encoding: 'utf8', timeout: 10000, maxBuffer: 100 * 1024 * 1024 }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 const missedStoryIds = new Set();
 
 function loadStoryMetadataFromN8n(neededStoryIds) {
@@ -164,10 +185,10 @@ function loadStoryMetadataFromN8n(neededStoryIds) {
 
   for (const row of execIds) {
     if (missing.every((id) => byStory.has(id))) break;
-    const dataRows = querySqliteJson(`SELECT data FROM execution_data WHERE executionId = ${Number(row.executionId)} AND length(data) < 20000000;`);
-    if (!dataRows[0]?.data) continue;
+    const data = readExecutionData(row.executionId);
+    if (!data) continue;
     try {
-      const root = decodeFlatted(dataRows[0].data);
+      const root = decodeFlatted(data);
       const runItems = root?.resultData?.runData?.['Render Carousel Slides']?.[0]?.data?.main?.[0];
       if (!Array.isArray(runItems) || runItems.length === 0) continue;
       for (const item of runItems) {
@@ -376,6 +397,10 @@ function getStories() {
   for (const [storyId, slidesMap] of grouped.entries()) {
     const slides = [...slidesMap.values()].sort((a, b) => a.slideIndex - b.slideIndex);
     const meta = metaMap.get(storyId) || {};
+    const approval = getApprovalState(
+      meta,
+      slides.filter((s) => s.format === 'raster').map((s) => s.mtimeMs)
+    );
     const latestMtime = Math.max(...slides.map((s) => s.mtimeMs));
     stories.push({
       storyId,
@@ -389,13 +414,15 @@ function getStories() {
         ? meta.recommendedMusic
         : suggestMusicForStory(meta),
       flowScenes: buildFlowScenesForStory(meta, slides.length),
-      approved: Boolean(meta.approved),
+      approved: approval.approved,
+      approvalStale: approval.reason === 'changed_since_approval',
       approvedAt: meta.approvedAt || null,
       instagramPublished: Boolean(meta.instagramPublished),
       instagramPermalink: meta.instagramPermalink || null,
       instagramPublishedAt: meta.instagramPublishedAt || null,
       tiktokPublished: Boolean(meta.tiktokPublished),
       tiktokStatus: meta.tiktokStatus || null,
+      videoStatus: videoState.STORY_ID.test(storyId) ? videoState.currentState(storyId)?.status || null : null,
       performanceSnapshots: Array.isArray(meta.performanceSnapshots) ? meta.performanceSnapshots : [],
       renderedAt: meta.renderedAt || new Date(latestMtime).toISOString(),
       executionId: meta.executionId || null,
@@ -552,13 +579,11 @@ function getExecutionDiagnostics(row) {
   if (!Number.isSafeInteger(executionId) || executionId <= 0) return null;
   if (executionDiagnosticsCache.has(executionId)) return executionDiagnosticsCache.get(executionId);
 
-  const dataRows = querySqliteJson(
-    `SELECT data FROM execution_data WHERE executionId = ${executionId} AND length(data) < 20000000;`
-  );
-  if (!dataRows[0]?.data) return null;
+  const data = readExecutionData(executionId);
+  if (!data) return null;
 
   try {
-    const result = decodeFlatted(dataRows[0].data)?.resultData || {};
+    const result = decodeFlatted(data)?.resultData || {};
     const runData = result.runData || {};
     const nodeRuns = Object.entries(runData).flatMap(([nodeName, runs]) =>
       (Array.isArray(runs) ? runs : []).map((run) => ({ nodeName, ...run }))
@@ -924,6 +949,94 @@ function readJsonBodyLimited(req, maxBytes) {
 function isLoopbackRequest(req) {
   const address = req.socket?.remoteAddress || '';
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
+/** True unless a browser says the request came from another site (or a rebinding host name). */
+function isSameOriginRequest(req) {
+  const hosts = [`127.0.0.1:${PORT}`, `localhost:${PORT}`];
+  if (!hosts.includes(req.headers.host)) return false;
+  if (['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return false;
+  return !req.headers.origin || hosts.some((host) => req.headers.origin === `http://${host}`);
+}
+
+/** Serves the video with byte ranges, which browsers need for seeking. */
+function serveVideo(req, res, filePath, downloadName) {
+  let size;
+  try { size = fs.statSync(filePath).size; } catch { res.writeHead(404); return res.end('Not found'); }
+  const headers = {
+    'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+    ...(downloadName ? { 'Content-Disposition': `attachment; filename="${downloadName}"` } : {}),
+  };
+  let start = 0;
+  let end = size - 1;
+  let status = 200;
+  const range = String(req.headers.range || '').match(/^bytes=(\d*)-(\d*)$/);
+  if (range && (range[1] || range[2])) {
+    if (range[1]) {
+      start = Number(range[1]);
+      if (range[2]) end = Math.min(Number(range[2]), size - 1);
+    } else {
+      start = Math.max(0, size - Number(range[2]));
+    }
+    if (start > end || start >= size) {
+      res.writeHead(416, { 'Content-Range': `bytes */${size}` });
+      return res.end();
+    }
+    status = 206;
+    headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
+  }
+  res.writeHead(status, { ...headers, 'Content-Length': end - start + 1 });
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(filePath, { start, end }).on('error', () => res.destroy()).pipe(res);
+}
+
+function getVideoStatus(storyId) {
+  const state = videoState.currentState(storyId);
+  const meta = readVideoMeta(storyId);
+  const carousel = carouselApproval(storyId, meta);
+  const busyWith = videoState.runningJob();
+  const approval = state?.status === 'ready' ? videoApproval(storyId, state) : null;
+  const { pid, jobId, ...shown } = state || {};
+  return {
+    status: state?.status || 'none',
+    ...shown,
+    carouselApproved: carousel.approved,
+    canGenerate: carousel.approved && !busyWith && !isPublishing(storyId),
+    busyWith: busyWith && busyWith !== storyId ? busyWith : null,
+    stale: approval?.reason === 'story_changed',
+    approved: Boolean(approval?.approved),
+    caption: state ? videoCaption(storyId, state) : '',
+    url: state?.video ? `/api/stories/${storyId}/video/file?v=${state.video.sha256.slice(0, 12)}` : null,
+  };
+}
+
+function startVideo(storyId) {
+  if (!carouselApproval(storyId).approved) return { status: 409, error: 'Approve this story before making its video.' };
+  const busy = videoState.runningJob();
+  if (busy) return { status: 409, error: busy === storyId ? 'This video is already being made.' : 'Another video is being made. Try again when it finishes.' };
+  if (isPublishing(storyId)) return { status: 409, error: 'This video is being sent. Wait for that to finish.' };
+  const jobId = `video-${Date.now().toString(36)}-${crypto.randomBytes(6).toString('hex')}`;
+  const previous = videoState.readState(storyId);
+  videoState.writeState(storyId, {
+    jobId, status: 'running', stage: 'Starting', progress: 0, startedAt: new Date().toISOString(), publishes: previous?.publishes || {},
+  });
+  // Detached: the job must outlive a Studio restart.
+  const child = spawn(process.execPath, [path.join(ROOT_DIR, 'scripts', 'video', 'job.js'), storyId, jobId], { cwd: ROOT_DIR, detached: true, stdio: 'ignore' });
+  child.on('error', () => {
+    const state = videoState.readState(storyId);
+    if (state?.jobId === jobId) videoState.writeState(storyId, { ...state, status: 'failed', error: 'The video job could not start.' });
+  });
+  if (child.pid) videoState.writeState(storyId, { ...videoState.readState(storyId), pid: child.pid });
+  child.unref();
+  return { status: 202, jobId };
+}
+
+function stopVideo(storyId) {
+  const state = videoState.currentState(storyId);
+  if (state?.status !== 'running') return { status: 409, error: 'No video is being made for this story.' };
+  if (!videoState.jobAlive(state)) return { status: 409, error: 'The video job has not started yet. Try again in a moment.' };
+  try { process.kill(state.pid, 'SIGTERM'); } catch { return { status: 409, error: 'The video job has already ended.' }; }
+  return { status: 202 };
 }
 
 let firebaseServiceAccountCache = null;
@@ -1560,14 +1673,52 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, approved: true, approvedAt: meta.approvedAt, airtableSynced });
   }
 
+  const videoMatch = pathname.match(/^\/api\/stories\/(rec[A-Za-z0-9]{10,20})\/video(?:\/([a-z-]+))?$/);
+  if (videoMatch) {
+    const [, storyId, action] = videoMatch;
+    if ((req.method === 'GET' || req.method === 'HEAD') && action === 'file') {
+      const slug = String(readVideoMeta(storyId).title || storyId).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || storyId;
+      return serveVideo(req, res, videoState.videoPath(storyId), url.searchParams.has('download') ? `${slug}.mp4` : null);
+    }
+    if (req.method === 'GET' && !action) return sendJson(res, 200, getVideoStatus(storyId));
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Video actions are only accepted from Studio.' });
+    if (!getStories().some((s) => s.storyId === storyId)) return sendJson(res, 404, { error: 'Story not found' });
+    const body = await readJsonBody(req);
+    if (!action) {
+      const result = startVideo(storyId);
+      return sendJson(res, result.status, result.error ? { error: result.error } : { ok: true, ...getVideoStatus(storyId) });
+    }
+    if (action === 'stop') {
+      const result = stopVideo(storyId);
+      return sendJson(res, result.status, result.error ? { error: result.error } : { ok: true });
+    }
+    if (action === 'approve') {
+      const result = approveVideo(storyId);
+      return sendJson(res, result.approved ? 200 : 409, result.approved ? { ok: true } : { error: result.message });
+    }
+    if (action === 'publish-instagram' || action === 'publish-tiktok') {
+      try {
+        const result = await publishVideo(storyId, action.slice('publish-'.length), { again: body.again === true, confirmNotPosted: body.confirmNotPosted === true });
+        return sendJson(res, result.ok ? 200 : 409, result);
+      } catch (err) {
+        return sendJson(res, 502, { error: err.message || 'Sending the video failed' });
+      }
+    }
+    return sendJson(res, 404, { error: 'Not found' });
+  }
+
   const deleteStoryMatch = req.method === 'DELETE' && pathname.match(/^\/api\/stories\/([^/]+)$/);
   if (deleteStoryMatch) {
     const cleanId = String(deleteStoryMatch[1] || '').replace(/[^a-zA-Z0-9_-]/g, '');
     if (!cleanId) return sendJson(res, 400, { error: 'Invalid story ID' });
+    if (videoState.currentState(cleanId)?.status === 'running' || isPublishing(cleanId)) {
+      return sendJson(res, 409, { error: 'A video is being made or sent for this story. Stop it or wait before deleting.' });
+    }
     let deletedCount = 0;
     if (fs.existsSync(RENDERS_DIR)) {
       for (const file of fs.readdirSync(RENDERS_DIR)) {
-        if (file === `${cleanId}.meta.json` || file.startsWith(`${cleanId}_slide_`)) {
+        if (file === `${cleanId}.meta.json` || file === `${cleanId}.video.json` || file.startsWith(`${cleanId}_slide_`) || file.startsWith(`${cleanId}_video.`)) {
           try {
             fs.unlinkSync(path.join(RENDERS_DIR, file));
             deletedCount += 1;
@@ -1613,6 +1764,8 @@ const server = http.createServer(async (req, res) => {
         if (body.xThread && !meta.xThread) meta.xThread = body.xThread;
         if (Array.isArray(body.credits) && !meta.credits) meta.credits = body.credits;
         if (Array.isArray(body.slides) && !meta.slides) meta.slides = body.slides;
+        // Copy of the latest render: `slides` above keeps the first one even after Re-style.
+        if (Array.isArray(body.slides) && body.slides.length) meta.renderedSlides = body.slides;
         if (Array.isArray(body.recommendedMusic) && body.recommendedMusic.length) {
           meta.recommendedMusic = body.recommendedMusic;
         }

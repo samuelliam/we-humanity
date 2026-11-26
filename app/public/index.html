@@ -101,6 +101,7 @@
         <div class="tabs">
           <div class="tablist" focusgroup="tablist nomemory" aria-label="Social platform previews">
             <button type="button" id="tab-ig" role="tab" aria-selected="true" focusgroupstart>Instagram</button>
+            <button type="button" id="tab-video" role="tab" aria-selected="false">Video</button>
             <button type="button" id="tab-flow" role="tab" aria-selected="false">Google Flow Reel</button>
             <button type="button" id="tab-li" role="tab" aria-selected="false">LinkedIn</button>
             <button type="button" id="tab-x" role="tab" aria-selected="false">X Thread</button>
@@ -160,6 +161,49 @@
                   <h3>Image Credits</h3>
                   <ul class="credits-list" id="credits-list"></ul>
                 </aside>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="tab-video" hidden="until-found">
+              <div class="panel-body video-grid">
+                <div class="video-stage">
+                  <video id="video-player" controls playsinline preload="metadata" hidden></video>
+                  <p id="video-empty" class="video-empty"></p>
+                </div>
+                <article class="social-doc-card video-card" aria-label="Story video">
+                  <h3>Story video (9:16, silent)</h3>
+                  <p id="video-status" class="video-status" role="status" aria-live="polite"></p>
+                  <progress id="video-progress" max="100" hidden></progress>
+                  <div class="video-actions">
+                    <button type="button" id="video-generate-btn" class="btn btn-primary">Generate Video</button>
+                    <button type="button" id="video-stop-btn" class="btn btn-danger" hidden>Stop</button>
+                    <button type="button" id="video-approve-btn" class="btn btn-primary" hidden>Approve Video</button>
+                    <a id="video-download-btn" class="btn btn-secondary" href="#" hidden>Download MP4</a>
+                    <button type="button" id="video-tt-btn" class="btn btn-secondary" hidden>Send to TikTok</button>
+                    <button type="button" id="video-ig-btn" class="btn btn-secondary" hidden>Publish Reel</button>
+                  </div>
+                  <p id="video-feedback" class="video-feedback" role="status" aria-live="polite"></p>
+                  <div id="video-review" hidden>
+                    <h4>Check before approving</h4>
+                    <ul id="video-review-list" class="video-list"></ul>
+                    <h4>Image credits</h4>
+                    <ul id="video-credits" class="video-list"></ul>
+                    <div class="caption-toolbar">
+                      <h4>Caption</h4>
+                      <span class="copy">
+                        <button type="button" class="copy-button" command="--copy" commandfor="video-caption" aria-label="Copy video caption">
+                          <span aria-hidden="true">Copy</span>
+                        </button>
+                        <span class="tip" role="status"></span>
+                      </span>
+                    </div>
+                    <pre class="caption-text" id="video-caption"></pre>
+                  </div>
+                  <div id="video-problems" hidden>
+                    <h4>Failed checks</h4>
+                    <ul id="video-problem-list" class="video-list"></ul>
+                  </div>
+                </article>
               </div>
             </div>
 

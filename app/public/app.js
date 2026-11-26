@@ -695,6 +695,7 @@ function renderSelectedStory() {
   emptyStateEl.hidden = true;
   previewContainerEl.hidden = false;
   renderPerformancePanel(story);
+  showVideo(story.storyId);
 
   storyPillarEl.textContent = story.pillar || 'WE, HUMANITY';
   storyTitleEl.textContent = story.title;
@@ -703,15 +704,20 @@ function renderSelectedStory() {
     exportZipBtn.href = `/api/stories/${encodeURIComponent(story.storyId)}/export.zip`;
   }
   if (approveStoryBtn) {
-    approveStoryBtn.textContent = story.approved ? 'Approved ✓' : 'Approve';
+    approveStoryBtn.textContent = story.approved ? 'Approved ✓' : story.approvalStale ? 'Approve Again' : 'Approve';
+    approveStoryBtn.title = story.approvalStale ? 'Slides changed after the last approval' : '';
     approveStoryBtn.classList.toggle('btn-approved', Boolean(story.approved));
     approveStoryBtn.disabled = Boolean(story.approved);
   }
   if (publishIgBtn) {
     publishIgBtn.textContent = story.instagramPublished ? 'Published to IG ✓' : 'Publish to IG';
     publishIgBtn.classList.toggle('btn-approved', Boolean(story.instagramPublished));
-    publishIgBtn.disabled = Boolean(story.instagramPublished);
-    publishIgBtn.title = story.instagramPermalink ? `Published: ${story.instagramPermalink}` : 'Upload slides to Firebase Storage and publish carousel to @by.wehumanity';
+    publishIgBtn.disabled = Boolean(story.instagramPublished) || !story.approved;
+    publishIgBtn.title = story.instagramPermalink
+      ? `Published: ${story.instagramPermalink}`
+      : !story.approved
+        ? 'Approve this story before publishing'
+        : 'Upload slides to Firebase Storage and publish carousel to @by.wehumanity';
   }
   if (publishTtBtn) {
     publishTtBtn.textContent = story.tiktokPublished ? 'Sent to TikTok ✓' : 'Send to TikTok';
@@ -1038,6 +1044,14 @@ if (publishIgBtn) {
         publishIgBtn.textContent = 'Publish to IG';
         return;
       }
+      if (data.approvalRequired) {
+        pipelineBadgeEl.dataset.state = 'error';
+        pipelineBadgeEl.textContent = 'Needs approval';
+        pipelineSummaryEl.dataset.error = 'true';
+        pipelineSummaryEl.textContent = data.message || 'Approve this story in Studio first.';
+        await loadAll();
+        return;
+      }
       pipelineBadgeEl.dataset.state = 'done';
       pipelineBadgeEl.textContent = 'Published';
       pipelineSummaryEl.dataset.error = 'false';
@@ -1226,6 +1240,171 @@ if (performanceFormEl) {
     }
   });
 }
+
+const videoEls = Object.fromEntries(
+  ['player', 'empty', 'status', 'progress', 'generate-btn', 'stop-btn', 'approve-btn', 'download-btn', 'tt-btn', 'ig-btn', 'feedback', 'review', 'review-list', 'credits', 'caption', 'problems', 'problem-list']
+    .map((name) => [name, document.getElementById(`video-${name}`)])
+);
+let videoStoryId = null;
+let videoTimer = null;
+let videoBusy = false;
+
+function videoFeedback(text, isError = false) {
+  videoEls.feedback.textContent = text;
+  videoEls.feedback.dataset.error = String(isError);
+}
+
+function fillList(el, lines) {
+  el.replaceChildren(...lines.map((line) => Object.assign(document.createElement('li'), { textContent: line })));
+}
+
+function videoSent(record, name) {
+  if (record?.status === 'posted') return `${name} ✓`;
+  return null;
+}
+
+function renderVideo(v) {
+  const ready = v.status === 'ready';
+  const running = v.status === 'running';
+  const cost = (v.attempts || []).reduce((sum, a) => sum + (a.costUsd || 0), 0);
+  const messages = {
+    none: v.carouselApproved ? 'No video yet.' : 'Approve the carousel first, then generate its video.',
+    running: `${v.stage || 'Working'}…`,
+    failed: `Not made: ${v.error || 'unknown problem'}`,
+    stopped: 'Stopped.',
+  };
+  let status = messages[v.status] || '';
+  if (ready) {
+    status = v.stale
+      ? 'The story changed after this video was made. Approve the carousel and generate again.'
+      : v.approved ? 'Approved. Ready to download or send.' : 'Ready for review. Watch it to the end before approving.';
+    status += ` ${v.video.durationSec}s · ${(v.video.bytes / 1e6).toFixed(1)} MB · made by ${v.agent}${cost ? ` (about $${cost.toFixed(2)} at API rates)` : ''}.`;
+  } else if (v.busyWith && !running) status += ' Another video is being made.';
+  videoEls.status.textContent = status;
+  videoEls.status.dataset.error = String(v.status === 'failed' || Boolean(v.stale));
+
+  videoEls.progress.hidden = !running;
+  if (running && v.progress) videoEls.progress.value = v.progress;
+  else videoEls.progress.removeAttribute('value');
+
+  const src = ready ? v.url : '';
+  if (videoEls.player.getAttribute('src') !== src) {
+    if (src) videoEls.player.setAttribute('src', src);
+    else {
+      videoEls.player.removeAttribute('src');
+      videoEls.player.load();
+    }
+  }
+  videoEls.player.hidden = !ready;
+  videoEls.empty.hidden = ready;
+  videoEls.empty.textContent = running ? 'Making the video' : 'No video to show';
+
+  const usable = ready && !v.stale;
+  videoEls['generate-btn'].hidden = running;
+  videoEls['generate-btn'].textContent = ready || v.status === 'failed' || v.status === 'stopped' ? 'Generate Again' : 'Generate Video';
+  videoEls['generate-btn'].className = `btn ${usable ? 'btn-secondary' : 'btn-primary'}`;
+  videoEls['generate-btn'].disabled = videoBusy || !v.canGenerate;
+  videoEls['stop-btn'].hidden = !running;
+  videoEls['stop-btn'].disabled = videoBusy;
+  videoEls['approve-btn'].hidden = !usable;
+  videoEls['approve-btn'].disabled = videoBusy || v.approved;
+  videoEls['approve-btn'].textContent = v.approved ? 'Approved ✓' : 'Approve Video';
+  videoEls['download-btn'].hidden = !ready;
+  videoEls['download-btn'].href = ready ? `${v.url}&download=1` : '#';
+  for (const [key, platform, label, sent] of [['tt-btn', 'tiktok', 'Send to TikTok', 'Sent to TikTok'], ['ig-btn', 'instagram', 'Publish Reel', 'Reel published']]) {
+    const record = v.publishes?.[platform];
+    const same = record?.status === 'posted' && record.sha256 === v.video?.sha256;
+    videoEls[key].hidden = !usable;
+    videoEls[key].disabled = videoBusy || !v.approved || same;
+    videoEls[key].textContent = same ? videoSent(record, sent) : label;
+    videoEls[key].title = v.approved ? '' : 'Approve the video first';
+  }
+
+  videoEls.review.hidden = !ready;
+  if (ready) {
+    const labels = (v.labels || []).map((l) => `Caption written by the AI: “${l}”`);
+    const stats = (v.stats || []).map((s) => `Number shown (slide ${s.replace(/^s(\d+): /, '$1): ')}`);
+    const ai = (v.credits || []).filter((c) => c.aiGenerated).map((c) => c.slide);
+    fillList(videoEls['review-list'], [
+      ...labels, ...stats,
+      ...(ai.length ? [`AI illustrations on slide${ai.length > 1 ? 's' : ''} ${ai.join(', ')}: check that no invented sign, date or lettering is readable.`] : []),
+      'Drawings show only what the text says.',
+    ]);
+    fillList(videoEls.credits, (v.credits || []).map((c) => `${c.slide}. ${c.credit}`));
+    videoEls.caption.textContent = v.caption || '';
+  }
+  const problems = v.status === 'failed' ? v.checks || [] : [];
+  videoEls.problems.hidden = !problems.length;
+  fillList(videoEls['problem-list'], problems);
+}
+
+async function refreshVideo() {
+  clearTimeout(videoTimer);
+  const storyId = videoStoryId;
+  if (!storyId) return;
+  try {
+    const res = await fetch(`/api/stories/${encodeURIComponent(storyId)}/video`);
+    if (res.ok && storyId === videoStoryId) {
+      const v = await res.json();
+      if (storyId !== videoStoryId) return;
+      renderVideo(v);
+      if (v.status === 'running' || v.busyWith) videoTimer = setTimeout(refreshVideo, 3000);
+    }
+  } catch {
+    videoTimer = setTimeout(refreshVideo, 10000);
+  }
+}
+
+function showVideo(storyId) {
+  if (!videoEls.status) return;
+  if (videoStoryId !== storyId) {
+    videoStoryId = storyId;
+    videoFeedback('');
+  }
+  if (!/^rec[A-Za-z0-9]{10,20}$/.test(storyId)) return;
+  refreshVideo();
+}
+
+async function videoAction(action, body = {}) {
+  const storyId = videoStoryId;
+  const res = await fetch(`/api/stories/${encodeURIComponent(storyId)}/video${action ? `/${action}` : ''}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (data.needsConfirmation && !body[data.needsConfirmation] && confirm(data.message)) {
+    return videoAction(action, { ...body, [data.needsConfirmation]: true });
+  }
+  if (!res.ok) throw new Error(data.error || data.message || 'That did not work.');
+  return data;
+}
+
+function onVideoClick(key, before, action, done) {
+  videoEls[key]?.addEventListener('click', async () => {
+    if (!videoStoryId || videoBusy) return;
+    if (before && !before()) return;
+    const storyId = videoStoryId;
+    videoBusy = true;
+    videoEls[key].disabled = true;
+    videoFeedback('Working…');
+    try {
+      const data = await videoAction(action);
+      if (storyId === videoStoryId) videoFeedback(done(data));
+    } catch (err) {
+      if (storyId === videoStoryId) videoFeedback(err.message, true);
+    } finally {
+      videoBusy = false;
+      refreshVideo();
+    }
+  });
+}
+
+onVideoClick('generate-btn', () => videoEls['generate-btn'].textContent !== 'Generate Again' || confirm('Make a new video? It replaces the current one and needs approving again.'), '', () => 'Started. This usually takes several minutes; you can leave this page.');
+onVideoClick('stop-btn', null, 'stop', () => 'Stopping…');
+onVideoClick('approve-btn', null, 'approve', () => 'Approved.');
+onVideoClick('tt-btn', () => confirm('Send this video to your TikTok inbox as a draft? Copy the caption below and paste it when you post.'), 'publish-tiktok', () => 'Sent. Open TikTok on your phone to finish the draft.');
+onVideoClick('ig-btn', () => confirm('Publish this Reel to @by.wehumanity now? It is public straight away and has no music.'), 'publish-instagram', (d) => (d.permalink ? `Published: ${d.permalink}` : 'Published.'));
 
 if (stopPipelineBtn) {
   stopPipelineBtn.addEventListener('click', stopPipeline);

@@ -1,0 +1,13 @@
+(version 1)
+(allow default)
+(deny file-read-data file-write*
+  (subpath (string-append (param "USER_HOME") "/Documents"))
+  (subpath (string-append (param "USER_HOME") "/Desktop"))
+  (subpath (string-append (param "USER_HOME") "/Downloads"))
+  (subpath (string-append (param "USER_HOME") "/.ssh"))
+  (subpath (string-append (param "USER_HOME") "/.aws"))
+  (subpath (string-append (param "USER_HOME") "/.gnupg"))
+  (subpath (string-append (param "USER_HOME") "/.n8n"))
+  (subpath (string-append (param "USER_HOME") "/.config"))
+  (literal (string-append (param "USER_HOME") "/.netrc")))
+(deny network-outbound (remote ip "localhost:5695") (remote ip "localhost:5678") (remote ip "localhost:5690"))

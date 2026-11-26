@@ -62,9 +62,33 @@ flowchart LR
 
 **Performance feedback:** Studio supports manually recording 24-hour and 7-day Instagram/TikTok post metrics per story. It shows save, share, and follow rates, summarizes trends only after at least three posts have comparable 7-day data, and passes those aggregate observations to WF1 as a non-binding story-selection signal. Snapshots are stored in local `renders/<storyId>.meta.json` metadata; they are not yet synced to Airtable.
 
-**Guardrail:** Publication remains behind a human approval step. Publishing status is recorded so retries do not duplicate posts when one platform succeeds and another fails.
+**Guardrail:** Instagram publishing requires approval in Studio. WF4 still calls the publish endpoint after rendering, but the publisher returns `approvalRequired` and uploads nothing until a person approves; re-rendering any slide makes the approval stale. Publishing status is recorded so retries do not duplicate posts when one platform succeeds and another fails.
 
 **Editorial profile:** `config/carousel-profile.json` currently selects `legacy`, restoring the previous 4–7-slide planning and copy prompts. To try the factual four-slide format again, set `"mode": "factual-explainer-4"`. The profile is read at runtime; already-rendered or published posts are not changed. WF4 shares carousel copy and slide renders across platforms, so the profile affects shared outputs rather than TikTok alone. Existing stories with previously researched assets retain their existing slide count when rerendered.
+
+### Story videos (WF5 + Remotion)
+
+**Purpose:** Turns an approved carousel into a silent 25–45 second 1080×1920 MP4, with code written for that story.
+
+**How it works:** In Studio's **Video** tab, **Generate Video** starts `scripts/video/job.js` as a detached process. It collects the approved copy and the story's private images, has Claude Code write `Scene.tsx`, checks it, allows up to two repairs, and renders it with Remotion (`video/reels/`). If Claude is signed out or out of usage, OpenCode takes over; any other failure stops the job. WF5 starts the same job from n8n and finishes at "ready for review".
+
+**Guardrails:**
+- The agents have file tools only, work in a folder outside the repo, get no project secrets, and run inside a macOS sandbox. The scene code is checked before it runs and renders in a second sandbox with no network.
+- Words appear only through kit components: approved text word for word, numbers found in that text, short labels without digits, and a credit on every photo.
+- A video needs its **own approval**, tied to that exact file and to the approved carousel. Re-styling, re-approving or regenerating voids it. Nothing is uploaded before then.
+- TikTok receives an inbox draft only. Instagram publishes a public Reel. If a reply is lost, Studio asks you to check before sending again.
+
+**Set up once:**
+
+```bash
+cd video/reels && npm install --ignore-scripts && npx remotion browser ensure
+```
+
+```bash
+claude auth login
+```
+
+Optional `.env` settings: `VIDEO_OPENCODE_MODEL` (backup model; without it there is no backup), `VIDEO_CLAUDE_MODEL` (default: your account's default), `VIDEO_MAX_USD` (cap per Claude call, default 3). Only stories whose images are in private Firebase Storage can have a video. Requires macOS (`sandbox-exec`, `sips`) and Homebrew `ffmpeg`.
 
 ### Remotion video pilot
 
@@ -98,6 +122,8 @@ The system connects models to bounded tools and stateful business data:
 | Path | Purpose |
 | --- | --- |
 | [app/](app) | Local WE, HUMANITY Studio server and browser interface |
+| [video/reels/](video/reels) | Remotion kit, agent guide, and sandbox profiles for per-story videos |
+| [scripts/video/](scripts/video) | Video job runner, checks, and agent adapters |
 | [video/remotion-minard/](video/remotion-minard) | Separate Remotion Studio project and local Minard TikTok video pilot |
 | [n8n/](n8n) | Sanitized workflow exports and import instructions |
 | [scripts/](scripts) | Carousel rendering, PNG conversion, and Instagram publishing helpers |

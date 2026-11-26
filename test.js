@@ -353,3 +353,90 @@ assert.strictEqual(markReusedBacklog.parameters.columns.value.id, '={{ $json.bac
 assert.strictEqual(markReusedBacklog.parameters.columns.value.Status, 'used', 'WF2 must mark skipped-generation backlog items used');
 assert.strictEqual(wf2.connections['Mark Reused Backlog Used'].main[0][0].node, 'Trigger WF3c Image Research', 'WF2 must hand off after marking the backlog used');
 console.log('Existing backlog Story bypass checks passed.');
+
+// Instagram approval gate: run a copy of the publisher in an isolated folder (no .env, no
+// credentials) with network access stubbed, so these checks can never publish anything.
+(async () => {
+  const os = require('os');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wh-approval-'));
+  const realFetch = global.fetch;
+  const realToken = process.env.IG_ACCESS_TOKEN;
+  let networkCalls = 0;
+  global.fetch = async () => { networkCalls += 1; throw new Error('network blocked in tests'); };
+  delete process.env.IG_ACCESS_TOKEN;
+  try {
+    const renders = path.join(tmpRoot, 'renders');
+    fs.mkdirSync(renders);
+    fs.mkdirSync(path.join(tmpRoot, 'scripts'));
+    const copy = path.join(tmpRoot, 'scripts', 'instagram-publisher.js');
+    fs.copyFileSync(path.join(__dirname, 'scripts', 'instagram-publisher.js'), copy);
+    const { publishStoryToInstagram, getApprovalState } = require(copy);
+    const id = 'rec12345678901234';
+    const renderedAt = new Date('2026-01-01T00:00:00Z');
+    const writeSlides = (when) => [1, 2].forEach((n) => {
+      const file = path.join(renders, `${id}_slide_${n}.png`);
+      fs.writeFileSync(file, 'x');
+      fs.utimesSync(file, when, when);
+    });
+    const writeMeta = (meta) => fs.writeFileSync(path.join(renders, `${id}.meta.json`), JSON.stringify(meta));
+    const approved = { approved: true, approvedAt: '2026-01-01T01:00:00.000Z' };
+
+    writeSlides(renderedAt);
+    for (const meta of [{}, { approved: false }, { approved: 'true', approvedAt: approved.approvedAt }, { approved: true }]) {
+      writeMeta(meta);
+      for (const options of [{}, { force: true }]) {
+        const result = await publishStoryToInstagram(id, options);
+        assert.strictEqual(result.approvalRequired, true, `Must not publish with meta ${JSON.stringify(meta)}`);
+        assert.strictEqual(result.reason, 'not_approved');
+        assert.strictEqual(result.ok, false);
+      }
+    }
+    fs.unlinkSync(path.join(renders, `${id}.meta.json`));
+    assert.strictEqual((await publishStoryToInstagram(id)).approvalRequired, true, 'Missing metadata must not publish');
+
+    writeMeta(approved);
+    const rerendered = new Date('2026-01-01T02:00:00Z');
+    fs.utimesSync(path.join(renders, `${id}_slide_2.png`), rerendered, rerendered);
+    const stale = await publishStoryToInstagram(id, { force: true });
+    assert.strictEqual(stale.reason, 'changed_since_approval', 'One re-rendered slide must invalidate the approval');
+    assert.strictEqual(getApprovalState(approved, []).approved, false, 'A story without slides is not approved');
+
+    // A current approval passes the gate and reaches the (deliberately absent) credential check.
+    writeSlides(renderedAt);
+    await assert.rejects(publishStoryToInstagram(id), /Missing IG_ACCESS_TOKEN/);
+
+    // Already-published stories keep their idempotent response.
+    writeMeta({ instagramPublished: true, instagramMediaId: '1' });
+    assert.strictEqual((await publishStoryToInstagram(id)).alreadyPublished, true);
+    assert.strictEqual(networkCalls, 0, 'Approval checks must not touch the network');
+    console.log('Instagram approval gate checks passed.');
+  } finally {
+    global.fetch = realFetch;
+    if (realToken !== undefined) process.env.IG_ACCESS_TOKEN = realToken;
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+  // WF5 makes videos for review only.
+  const wf5 = JSON.parse(fs.readFileSync(path.join(__dirname, 'n8n', 'WF5-story-video.json'), 'utf8'));
+  assert.strictEqual(wf5.active, false, 'WF5 must be exported inactive');
+  assert.ok(!wf5.nodes.some((node) => /schedule|cron/i.test(node.type)), 'WF5 must not run on a schedule');
+  assert.ok(!/publish-|\/approve/i.test(JSON.stringify(wf5.nodes.map((node) => node.parameters.url || ''))), 'WF5 must not publish or approve');
+  for (const [from, outputs] of Object.entries(wf5.connections)) {
+    for (const link of outputs.main.flat()) assert.ok(wf5.nodes.some((n) => n.name === link.node) && wf5.nodes.some((n) => n.name === from));
+  }
+  const pickStory = new Function('$', '$input', wf5.nodes.find((n) => n.name === 'Pick Approved Story').parameters.jsCode);
+  const pickFrom = (stories, input) => pickStory(() => ({ isExecuted: Boolean(input), first: () => ({ json: input }) }), { first: () => ({ json: { stories } }) })[0]?.json.storyId;
+  const row = (n, extra) => ({ storyId: `rec0000000000000${n}`, approved: true, videoStatus: null, title: 't', ...extra });
+  assert.strictEqual(pickFrom([row(1, { approved: false }), row(2, { videoStatus: 'ready' }), row(3)]), row(3).storyId);
+  assert.strictEqual(pickFrom([row(1, { approved: false })]), undefined, 'WF5 must skip unapproved stories');
+  assert.strictEqual(pickFrom([row(1, { approved: false })], { storyId: row(1).storyId }), undefined, 'a named story still needs approval');
+
+  if (fs.existsSync(path.join(__dirname, 'video', 'reels', 'node_modules'))) {
+    require('./scripts/video/check.test').run();
+    await require('./scripts/video/job.test').run();
+  } else {
+    console.log('Video checks skipped: run npm install in video/reels.');
+  }
+})().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

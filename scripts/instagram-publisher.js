@@ -415,12 +415,15 @@ async function graphPost(endpoint, bodyObj) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) {
-    throw new Error(`Instagram API error on ${endpoint}: ${data.error?.message || res.status}`);
+    // `rejected` means Instagram answered and refused, so nothing was created by this call.
+    throw Object.assign(new Error(`Instagram API error on ${endpoint}: ${data.error?.message || res.status}`), {
+      rejected: Boolean(data.error) && res.status < 500,
+    });
   }
   return data;
 }
 
-async function waitForContainerReady(containerId, accessToken, maxAttempts = 12) {
+async function waitForContainerReady(containerId, accessToken, maxAttempts = 12, intervalMs = 2000) {
   for (let i = 0; i < maxAttempts; i++) {
     const res = await fetch(
       `${GRAPH_API_BASE}/${encodeURIComponent(containerId)}?fields=status_code,status&access_token=${encodeURIComponent(accessToken)}`
@@ -430,7 +433,7 @@ async function waitForContainerReady(containerId, accessToken, maxAttempts = 12)
     if (data.status_code === 'ERROR' || data.status_code === 'EXPIRED') {
       throw new Error(`Instagram media container ${containerId} failed: ${data.status || data.status_code}`);
     }
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, intervalMs));
   }
   throw new Error(`Timed out waiting for Instagram container ${containerId} to finish processing.`);
 }
@@ -447,8 +450,31 @@ function readStoryMeta(storyId) {
 }
 
 /**
+ * Decides whether a human approval covers the slides as they exist now. Re-rendering a
+ * slide after approval makes the approval stale, because nobody has reviewed that version.
+ * Anything missing or unreadable counts as not approved.
+ */
+function getApprovalState(meta, slideMtimesMs) {
+  if (!meta || meta.approved !== true) return { approved: false, reason: 'not_approved' };
+  const approvedAtMs = Date.parse(meta.approvedAt || '');
+  const mtimes = Array.isArray(slideMtimesMs) ? slideMtimesMs : [];
+  if (!Number.isFinite(approvedAtMs) || !mtimes.length) return { approved: false, reason: 'not_approved' };
+  if (!mtimes.every((mtimeMs) => Number.isFinite(mtimeMs) && mtimeMs <= approvedAtMs)) {
+    return { approved: false, reason: 'changed_since_approval' };
+  }
+  return { approved: true, reason: null };
+}
+
+const APPROVAL_MESSAGES = {
+  not_approved: 'Not published: approve this story in Studio first.',
+  changed_since_approval: 'Not published: the slides changed after approval. Review and approve them again in Studio.',
+};
+
+/**
  * Uploads rendered slides for `storyId` to Firebase Storage and publishes them as an
  * Instagram Carousel via the Meta Graph API. Idempotent unless `force` is true.
+ * Requires a current human approval; `force` does not bypass it. Without one, nothing is
+ * uploaded and the result has `approvalRequired: true`, so WF4 can finish normally.
  */
 async function publishStoryToInstagram(rawStoryId, options = {}) {
   loadDotEnv();
@@ -470,6 +496,22 @@ async function publishStoryToInstagram(rawStoryId, options = {}) {
     };
   }
 
+  const slides = getSlideFiles(storyId);
+  const approval = getApprovalState(
+    meta,
+    slides.map((slide) => fs.statSync(path.join(RENDERS_DIR, slide.filename)).mtimeMs)
+  );
+  if (!approval.approved) {
+    return {
+      ok: false,
+      published: false,
+      approvalRequired: true,
+      reason: approval.reason,
+      message: APPROVAL_MESSAGES[approval.reason],
+      storyId,
+    };
+  }
+
   if (inFlightPublishes.has(storyId)) {
     return { ok: true, inProgress: true, storyId };
   }
@@ -482,7 +524,6 @@ async function publishStoryToInstagram(rawStoryId, options = {}) {
     }
     const igUserId = process.env.IG_USER_ID || DEFAULT_IG_USER_ID;
 
-    const slides = getSlideFiles(storyId);
     if (slides.length < 2) {
       throw new Error(`Instagram carousels require at least 2 rendered PNG/JPEG slides (found ${slides.length} for ${storyId}).`);
     }
@@ -613,5 +654,10 @@ module.exports = {
   getPrivateStorageObjectMetadata,
   uploadPrivateStorageObject,
   downloadPrivateStorageObject,
+  getApprovalState,
+  graphPost,
+  waitForContainerReady,
   publishStoryToInstagram,
+  DEFAULT_IG_USER_ID,
+  GRAPH_API_BASE,
 };
