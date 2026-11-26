@@ -142,7 +142,15 @@ The system connects models to bounded tools and stateful business data:
 - Google Chrome for SVG-to-PNG rendering, or `CHROME_BIN` set to a compatible browser binary
 - Credentials and accounts for the services you choose to enable
 
-### Start the local tools
+### Start everything
+
+```bash
+npm start
+```
+
+This runs `scripts/start.sh`: it starts n8n (5678), the render server (5690) and Studio (5695) if they are not already running, waits until each answers, checks the setup (credentials, video packages, Claude sign-in) and opens Studio. `npm run status` and `npm run stop` show and stop them; `scripts/start.sh logs` follows the logs in `$TMPDIR/wehumanity-logs`.
+
+### Start the local tools one by one
 
 ```bash
 # Start the SVG-to-PNG render service on http://127.0.0.1:5690

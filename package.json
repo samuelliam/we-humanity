@@ -6,7 +6,10 @@
   "scripts": {
     "render-server": "node scripts/render-server.js",
     "studio": "node app/server.js",
-    "test": "node test.js"
+    "test": "node test.js",
+    "start": "bash scripts/start.sh",
+    "stop": "bash scripts/start.sh stop",
+    "status": "bash scripts/start.sh status"
   },
   "engines": {
     "node": ">=20"
