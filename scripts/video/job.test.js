@@ -9,6 +9,25 @@ const path = require('path');
 
 async function run() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wh-video-'));
+
+  {
+    // Chrome is run from a copy outside ~/Documents, made once per version.
+    const {chromeOutsideDocuments} = require('./render');
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wh-chrome-'));
+    const source = path.join(base, 'src');
+    const home = path.join(base, 'home');
+    assert.strictEqual(chromeOutsideDocuments({source, home}), null, 'no Chrome downloaded: Remotion finds its own');
+    const exe = path.join(source, '1.0', 'mac-arm64', 'chrome-headless-shell-mac-arm64', 'chrome-headless-shell');
+    fs.mkdirSync(path.dirname(exe), {recursive: true});
+    fs.writeFileSync(exe, 'v1');
+    const copy = chromeOutsideDocuments({source, home});
+    assert.strictEqual(copy, path.join(home, '1.0', 'mac-arm64', 'chrome-headless-shell-mac-arm64', 'chrome-headless-shell'));
+    assert.strictEqual(fs.readFileSync(copy, 'utf8'), 'v1');
+    fs.writeFileSync(exe, 'v2');
+    chromeOutsideDocuments({source, home});
+    assert.strictEqual(fs.readFileSync(copy, 'utf8'), 'v1', 'a finished copy is not made again');
+    fs.rmSync(base, {recursive: true, force: true});
+  }
   const saved = {fetch: global.fetch, env: {...process.env}};
   const calls = [];
   let respond = () => { throw new Error('network blocked in tests'); };
@@ -24,7 +43,7 @@ async function run() {
     const {claudeUnavailable, agentEnv, OPENCODE_CONFIG} = load('video/agents');
     const {runJob} = load('video/job');
     const state = load('video/state');
-    const {sourceHash, creditShort} = load('video/brief');
+    const {sourceHash, creditShort, copyText} = load('video/brief');
     const ig = load('instagram-publisher');
     const tiktok = load('tiktok-publisher');
     const pub = load('video-publisher');
@@ -36,6 +55,10 @@ async function run() {
     const env = agentEnv();
     assert.ok(!Object.keys(env).some((k) => /IG_|TIKTOK|FIREBASE|N8N|AIRTABLE|ANTHROPIC|CLAUDE/.test(k)), 'agents must not receive project secrets');
     for (const k of ['*', 'bash', 'webfetch', 'external_directory']) assert.strictEqual(OPENCODE_CONFIG.permission[k], 'deny');
+
+    // Older carousels' teaser openers are dropped from the video, on screen and in the voice.
+    assert.strictEqual(copyText('Discover how Persian master builders used raw clay towers.', 600), 'Persian master builders used raw clay towers.');
+    assert.strictEqual(copyText('Wind towers cooled homes.', 600), 'Wind towers cooled homes.');
 
     // Credits.
     assert.strictEqual(creditShort({'AI Generated': true}), 'AI illustration');
@@ -54,18 +77,19 @@ async function run() {
     // Job flow with stubbed agents, checks and renderer.
     const brief = JSON.parse(fs.readFileSync(path.join(tmp, 'video', 'reels', 'fixtures', 'shophouse', 'brief.json'), 'utf8'));
     let n = 0;
-    const job = async ({claude, openCode, checks = [[]], claudeSpy = []}) => {
+    const job = async ({claude, openCode, checks = [[]], claudeSpy = [], narrate = async () => null, probeInfo = {}}) => {
       const jobId = `video-test-${String(++n).padStart(8, '0')}`;
       state.writeState(id, {jobId, status: 'running', startedAt: new Date().toISOString(), publishes: {tiktok: {status: 'posted', sha256: 'old'}}});
       const log = [];
       let c = 0;
       await runJob(id, jobId, {
-        prepareBrief: async () => ({brief, sourceHash: sourceHash(readMeta())}),
+        prepareBrief: async () => ({brief: JSON.parse(JSON.stringify(brief)), sourceHash: sourceHash(readMeta())}),
+        narrate,
         runClaude: async (a) => { log.push('claude'); claudeSpy.push(a.prompt); return {agent: 'claude', model: 'm', costUsd: 0.1, ...(claude ? claude(log.length) : {ok: true})}; },
         runOpenCode: async () => { log.push('opencode'); return {agent: 'opencode', model: 'o', ...(openCode ? openCode(log.length) : {ok: true})}; },
         examine: async () => ({errors: checks[Math.min(c++, checks.length - 1)], source: 'SRC', labels: ['Warm air'], stats: []}),
         render: async (dir) => { const f = path.join(dir, 'v.mp4'); fs.writeFileSync(f, 'VIDEO'); log.push('render'); return [{type: 'video', output: f}]; },
-        probe: () => ({codec_name: 'h264', width: 1080, height: 1920, r_frame_rate: '30/1', duration: 30}),
+        probe: () => ({codec_name: 'h264', width: 1080, height: 1920, r_frame_rate: '30/1', duration: 30, audio: false, ...probeInfo}),
         poster: () => undefined,
       });
       return {log: log.join(','), state: state.readState(id)};
@@ -92,6 +116,57 @@ async function run() {
     assert.match(r.state.error, /weird/);
     r = await job({claude: limit, openCode: () => ({ok: false, error: 'no model'})});
     assert.match(r.state.error, /Claude is unavailable.*no model/);
+
+    // Narration: timings reach the brief, a narrated video must have sound, and a voice failure stops the job.
+    const voiced = {voice: 'Rami', model: 'm', newClips: 2, slides: brief.slides.map((s) => ({index: s.index, narration: {heading: {file: 'h.wav', start: 0.3, seconds: 2}, minSeconds: 3}}))};
+    let seen;
+    r = await job({narrate: async () => voiced, probeInfo: {audio: true}, checks: [[]]});
+    assert.strictEqual(r.state.status, 'ready');
+    assert.deepStrictEqual(r.state.narration, {voice: 'Rami', model: 'm', newClips: 2});
+    r = await job({narrate: async () => voiced, probeInfo: {audio: false}});
+    assert.match(r.state.error, /not as expected/, 'a narrated video without sound must fail');
+    r = await job({narrate: async () => { throw new Error('Narration needs GEMINI_API_KEY'); }});
+    assert.match(r.state.error, /GEMINI_API_KEY/);
+    assert.strictEqual(r.log, '', 'no agent runs when the voice fails');
+    await runJob(id, (state.writeState(id, {jobId: 'video-test-seen0000', status: 'running', startedAt: new Date().toISOString()}), 'video-test-seen0000'), {
+      prepareBrief: async () => ({brief: JSON.parse(JSON.stringify(brief)), sourceHash: 'x'}), narrate: async () => voiced,
+      runClaude: async () => ({agent: 'claude', ok: true}),
+      examine: async (a) => { seen = a.brief; return {errors: ['stop'], source: ''}; },
+    });
+    assert.strictEqual(seen.slides[0].narration.minSeconds, 3, 'the agent sees the narration timings');
+
+    // A browser crash is never sent to the agent to repair; the scene is kept for a free retry.
+    const {isCrash} = load('video/render');
+    for (const m of ['Protocol error (Runtime.callFunctionOn): Target closed.', 'Navigation failed because browser has disconnected!']) assert.ok(isCrash(m), m);
+    for (const m of ['Stat 5 does not appear in slide 2.', 'Cannot find module']) assert.ok(!isCrash(m), m);
+    const crashed = async () => { throw Object.assign(new Error('Rendering crashed twice'), {renderCrashed: true}); };
+    let agentCalls = 0;
+    const crashJob = async (extra) => {
+      const jobId = `video-test-crash${String(++n).padStart(4, '0')}`;
+      state.writeState(id, {jobId, status: 'running', startedAt: new Date().toISOString()});
+      await runJob(id, jobId, {
+        prepareBrief: async () => ({brief: JSON.parse(JSON.stringify(brief)), sourceHash: sourceHash(readMeta())}), narrate: async () => null,
+        runClaude: async () => { agentCalls += 1; return {agent: 'claude', ok: true}; },
+        render: async (dir) => { const f = path.join(dir, 'v.mp4'); fs.writeFileSync(f, 'VIDEO'); return [{type: 'video', output: f}]; },
+        probe: () => ({codec_name: 'h264', width: 1080, height: 1920, r_frame_rate: '30/1', duration: 30, audio: false}), poster: () => undefined,
+        ...extra,
+      });
+      return state.readState(id);
+    };
+    let st = await crashJob({examine: crashed});
+    assert.strictEqual(agentCalls, 1, 'one agent call, no repair rounds for a crash');
+    assert.strictEqual(st.renderCrashed, true);
+    assert.strictEqual(st.status, 'failed');
+    agentCalls = 0;
+    st = await crashJob({reuseScene: 'SAVED', examine: async (a) => ({errors: [], source: fs.readFileSync(path.join(a.agent, 'Scene.tsx'), 'utf8'), labels: [], stats: []})});
+    assert.strictEqual(agentCalls, 0, 'a saved scene that passes is rendered with no agent call');
+    assert.strictEqual(st.status, 'ready');
+    assert.strictEqual(fs.readFileSync(state.scenePath(id), 'utf8'), 'SAVED');
+    agentCalls = 0;
+    let checksRun = 0;
+    st = await crashJob({reuseScene: 'SAVED', examine: async () => ({errors: checksRun++ ? [] : ['real problem'], source: 'S', labels: [], stats: []})});
+    assert.strictEqual(agentCalls, 1, 'a saved scene with a real problem gets one repair');
+    assert.strictEqual(st.status, 'ready');
 
     // A job whose process is gone is reported as failed, not as running for ever.
     state.writeState(id, {jobId: 'video-test-gone0000', pid: 999999, status: 'running', startedAt: '2026-01-01T00:00:00Z'});
@@ -167,11 +242,31 @@ async function run() {
     publishReply = () => reply({id: 'm2'});
     assert.strictEqual((await ask('instagram')).status, 'posted');
 
+    // A dropped connection is retried on safe steps (creating the Reel), never on the publish call itself.
+    await ready();
+    let drops = 1;
+    respond = (url) => {
+      if (/\/media$/.test(url) && drops-- > 0) throw new TypeError('fetch failed', {cause: {code: 'ECONNRESET'}});
+      return meta_(url);
+    };
+    publishReply = () => reply({id: 'm3'});
+    assert.strictEqual((await ask('instagram')).status, 'posted', 'a dropped connection while creating the Reel is retried');
+    respond = meta_;
+    const net = ig.netFetch;
+    let tries = 0;
+    const savedFetch = global.fetch;
+    global.fetch = async () => { tries += 1; throw new TypeError('fetch failed', {cause: {code: 'ETIMEDOUT'}}); };
+    await assert.rejects(net('https://storage.googleapis.com/x', {}, {pauseMs: 1}), /storage\.googleapis\.com \(ETIMEDOUT\) after 4 tries/);
+    assert.strictEqual(tries, 4, 'three retries, then a clear error with the real cause');
+    global.fetch = savedFetch;
+
     // The reply is lost, or the server errors: the Reel may be live, so do not repost without a person's say-so.
     for (const lost of [() => { throw new TypeError('fetch failed'); }, () => reply({error: {message: 'oops'}}, 500)]) {
       await ready();
       publishReply = lost;
+      calls.length = 0;
       await assert.rejects(ask('instagram'));
+      assert.strictEqual(publishCalls(), 1, 'the publish call is never retried automatically');
       assert.strictEqual(state.readState(id).publishes.instagram.status, 'unknown');
       calls.length = 0;
       assert.strictEqual((await ask('instagram', {again: true})).needsConfirmation, 'confirmNotPosted');

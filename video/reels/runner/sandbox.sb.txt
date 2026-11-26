@@ -5,5 +5,5 @@
 (allow network-outbound (remote ip "localhost:*"))
 (deny network-outbound (remote ip "localhost:5695") (remote ip "localhost:5678") (remote ip "localhost:5690"))
 (deny file-read-data (subpath (param "USER_HOME")))
-(allow file-read-data (subpath (param "REELS_DIR")) (literal (param "USER_HOME")))
+(allow file-read-data (subpath (param "REELS_DIR")) (subpath (param "CHROME_DIR")) (literal (param "USER_HOME")))
 (deny file-write* (subpath (param "USER_HOME")))

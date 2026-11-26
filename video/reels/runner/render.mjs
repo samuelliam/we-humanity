@@ -10,6 +10,8 @@ const [jobDir, mode, list] = process.argv.slice(2);
 const out = path.join(jobDir, 'out');
 const emit = (event) => console.log('@@' + JSON.stringify(event));
 const chromiumOptions = {flags: {'host-resolver-rules': 'MAP * ~NOTFOUND , EXCLUDE localhost'}};
+// Each parallel frame is a Chrome tab; under memory pressure Chrome's helpers crash at start-up.
+const concurrency = Math.max(1, Number(process.env.VIDEO_RENDER_CONCURRENCY) || 2);
 
 try {
   const serveUrl = await bundle({
@@ -21,6 +23,8 @@ try {
   const base = {
     serveUrl,
     chromiumOptions,
+    // A copy outside ~/Documents (see scripts/video/render.js); macOS may refuse Chrome's helpers there.
+    browserExecutable: process.env.BROWSER_EXECUTABLE || null,
     timeoutInMilliseconds: 60000,
     onBrowserLog: (log) => log.type === 'error' && emit({type: 'browser-error', text: log.text.slice(0, 500)}),
   };
@@ -37,7 +41,7 @@ try {
   } else if (mode === 'qa') {
     const seen = new Map();
     await renderFrames({
-      ...base, composition, inputProps: {qa: true}, imageFormat: 'jpeg', everyNthFrame: 15, outputDir: path.join(out, 'qa'),
+      ...base, composition, inputProps: {qa: true}, imageFormat: 'jpeg', everyNthFrame: 15, concurrency, outputDir: path.join(out, 'qa'),
       onStart: () => undefined, onFrameUpdate: () => undefined,
       onBrowserLog: (log) => {
         if (log.text.startsWith('@@QA')) {
@@ -54,7 +58,7 @@ try {
     const output = path.join(out, 'video.mp4');
     const started = Date.now();
     await renderMedia({
-      ...base, composition, codec: 'h264', crf: 18, muted: true, outputLocation: output, imageFormat: 'jpeg',
+      ...base, composition, codec: 'h264', crf: 18, concurrency, audioCodec: 'aac', audioBitrate: '160k', outputLocation: output, imageFormat: 'jpeg',
       licenseKey: 'free-license', isProduction: false,
       onProgress: ({progress}) => {
         const pct = Math.floor(progress * 100);

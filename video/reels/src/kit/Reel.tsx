@@ -1,5 +1,5 @@
 import React from 'react';
-import {AbsoluteFill, Sequence, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Audio, Sequence, staticFile, useCurrentFrame} from 'remotion';
 import {BriefProvider} from './context';
 import {Qa} from './Qa';
 import {COLORS, FPS, SANS} from './theme';
@@ -18,6 +18,23 @@ const Fade: React.FC<{frames: number; first: boolean; last: boolean; children: R
   return <AbsoluteFill style={{opacity: Math.min(enter, exit)}}>{children}</AbsoluteFill>;
 };
 
+/** Plays a chapter's narration clips; scenes never handle audio themselves. */
+const Voice: React.FC<{brief: Brief; slide: number}> = ({brief, slide}) => {
+  const narration = brief.slides.find((s) => s.index === slide)?.narration;
+  if (!narration) return null;
+  return (
+    <>
+      {(narration.audio ? [narration.audio] : [narration.heading, narration.body, narration.cta]).map((clip) =>
+        clip?.file ? (
+          <Sequence key={clip.file} from={Math.round(clip.start * FPS)} durationInFrames={Math.ceil(clip.seconds * FPS) + 2} layout="none">
+            <Audio src={staticFile(clip.file)} />
+          </Sequence>
+        ) : null,
+      )}
+    </>
+  );
+};
+
 const Frame: React.FC<{brief: Brief; frames: number[]}> = ({brief, frames}) => {
   const f = useCurrentFrame();
   let start = 0;
@@ -31,7 +48,7 @@ const Frame: React.FC<{brief: Brief; frames: number[]}> = ({brief, frames}) => {
   const text: React.CSSProperties = {fontFamily: SANS, fontSize: 28, fontWeight: 700, letterSpacing: 1.6};
   return (
     <div data-wh="frame" style={{position: 'absolute', inset: 0}}>
-      <div style={{position: 'absolute', left: 80, right: 80, top: 140, display: 'flex', justifyContent: 'space-between'}}>
+      <div style={{position: 'absolute', left: 100, right: 100, top: 250, display: 'flex', justifyContent: 'space-between'}}>
         <span style={{...text, color: COLORS.ink}}>
           WE, HUMANITY
           <span style={{color: COLORS.muted, fontWeight: 500}}>{`  ·  ${brief.pillar.toUpperCase()}`}</span>
@@ -40,15 +57,12 @@ const Frame: React.FC<{brief: Brief; frames: number[]}> = ({brief, frames}) => {
           {`${active + 1} / ${frames.length}`}
         </span>
       </div>
-      <div style={{position: 'absolute', left: 80, right: 80, top: 194, display: 'flex', gap: 8}}>
+      <div style={{position: 'absolute', left: 100, right: 100, top: 300, display: 'flex', gap: 8}}>
         {bars.map((p, i) => (
           <div key={i} style={{flex: 1, height: 5, borderRadius: 3, background: 'rgba(27,26,23,0.12)', overflow: 'hidden'}}>
             <div style={{width: `${p * 100}%`, height: '100%', background: COLORS.rust}} />
           </div>
         ))}
-      </div>
-      <div style={{position: 'absolute', left: 80, top: 1520, fontFamily: SANS, fontSize: 28, fontWeight: 600, color: COLORS.muted}}>
-        @by.wehumanity
       </div>
     </div>
   );
@@ -71,6 +85,7 @@ export const Reel: React.FC<{brief: Brief; chapters: Chapter[]}> = ({brief, chap
               <Fade frames={frames[i]} first={i === 0} last={i === chapters.length - 1}>
                 <Component />
               </Fade>
+              <Voice brief={brief} slide={slide} />
             </Sequence>
           );
         })}

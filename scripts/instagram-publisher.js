@@ -14,6 +14,25 @@ const GRAPH_API_BASE = 'https://graph.facebook.com/v21.0';
 const inFlightPublishes = new Set();
 
 /**
+ * fetch that retries when the connection itself fails ("fetch failed": reset, timeout, DNS), which
+ * happens now and then on this network. HTTP error replies are returned as usual, never retried here.
+ * Use only for requests that are safe to send twice.
+ */
+async function netFetch(url, options = {}, { retries = 3, pauseMs = 2000 } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetch(url, options);
+    } catch (err) {
+      const cause = err.cause?.code || err.cause?.message || err.message;
+      if (attempt > retries) {
+        throw Object.assign(new Error(`Network error reaching ${new URL(url).host} (${cause}) after ${attempt} tries.`), { network: true });
+      }
+      await new Promise((r) => setTimeout(r, pauseMs * attempt));
+    }
+  }
+}
+
+/**
  * Loads KEY=VALUE pairs from `<ROOT_DIR>/.env` into `process.env` without overwriting existing env vars.
  */
 function loadDotEnv() {
@@ -80,7 +99,7 @@ async function getGoogleAccessToken(serviceAccount) {
     .replace(/\+/g, '-')
     .replace(/\//g, '_');
 
-  const res = await fetch('https://oauth2.googleapis.com/token', {
+  const res = await netFetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -118,7 +137,7 @@ async function uploadBufferToFirebaseStorage({ accessToken, bucket, objectPath, 
   const body = Buffer.concat([head, buffer, tail]);
 
   const uploadUrl = `https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(bucket)}/o?uploadType=multipart`;
-  const res = await fetch(uploadUrl, {
+  const res = await netFetch(uploadUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -138,7 +157,7 @@ async function uploadBufferToFirebaseStorage({ accessToken, bucket, objectPath, 
 
 async function deleteFromFirebaseStorage({ accessToken, bucket, objectPath }) {
   const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}`;
-  await fetch(url, {
+  await netFetch(url, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${accessToken}` },
   });
@@ -154,7 +173,7 @@ function getPrivateAssetObjectPath(assetId) {
 
 async function getPrivateAssetObjectMetadata({ accessToken, bucket, objectPath }) {
   const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}`;
-  const res = await fetch(url, {
+  const res = await netFetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (res.status === 404) return null;
@@ -210,7 +229,7 @@ async function uploadPrivateAssetToFirebaseStorage({
   uploadUrl.searchParams.set('uploadType', 'multipart');
   uploadUrl.searchParams.set('ifGenerationMatch', '0');
 
-  const res = await fetch(uploadUrl, {
+  const res = await netFetch(uploadUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -252,7 +271,7 @@ async function uploadPrivateAssetToFirebaseStorage({
 async function downloadPrivateAssetFromFirebaseStorage({ accessToken, bucket, assetId }) {
   const objectPath = getPrivateAssetObjectPath(assetId);
   const url = `https://storage.googleapis.com/download/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}?alt=media`;
-  const res = await fetch(url, {
+  const res = await netFetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (res.status === 404) {
@@ -297,7 +316,7 @@ function isAllowedPrivateStorageObjectPath(objectPath) {
 async function getPrivateStorageObjectMetadata({ accessToken, bucket, objectPath }) {
   if (!isAllowedPrivateStorageObjectPath(objectPath)) throw new Error('Invalid private Firebase Storage object path');
   const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  const res = await netFetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (res.status === 404) return null;
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -334,7 +353,7 @@ async function uploadPrivateStorageObject({
   uploadUrl.searchParams.set('uploadType', 'multipart');
   if (!overwrite) uploadUrl.searchParams.set('ifGenerationMatch', '0');
 
-  const res = await fetch(uploadUrl, {
+  const res = await netFetch(uploadUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -374,7 +393,7 @@ async function uploadPrivateStorageObject({
 async function downloadPrivateStorageObject({ accessToken, bucket, objectPath }) {
   if (!isAllowedPrivateStorageObjectPath(objectPath)) throw new Error('Invalid private Firebase Storage object path');
   const url = `https://storage.googleapis.com/download/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}?alt=media`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  const res = await netFetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (res.status === 404) {
     const err = new Error('Firebase Storage object not found');
     err.statusCode = 404;
@@ -407,12 +426,14 @@ function getSlideFiles(storyId) {
   return files;
 }
 
-async function graphPost(endpoint, bodyObj) {
-  const res = await fetch(`${GRAPH_API_BASE}${endpoint}`, {
+/** `retry: false` for media_publish: if its reply is lost, the post may already be live. */
+async function graphPost(endpoint, bodyObj, { retry = true } = {}) {
+  const request = {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(bodyObj),
-  });
+  };
+  const res = retry ? await netFetch(`${GRAPH_API_BASE}${endpoint}`, request) : await fetch(`${GRAPH_API_BASE}${endpoint}`, request);
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) {
     // `rejected` means Instagram answered and refused, so nothing was created by this call.
@@ -425,7 +446,7 @@ async function graphPost(endpoint, bodyObj) {
 
 async function waitForContainerReady(containerId, accessToken, maxAttempts = 12, intervalMs = 2000) {
   for (let i = 0; i < maxAttempts; i++) {
-    const res = await fetch(
+    const res = await netFetch(
       `${GRAPH_API_BASE}/${encodeURIComponent(containerId)}?fields=status_code,status&access_token=${encodeURIComponent(accessToken)}`
     );
     const data = await res.json().catch(() => ({}));
@@ -579,7 +600,7 @@ async function publishStoryToInstagram(rawStoryId, options = {}) {
     const published = await graphPost(`/${encodeURIComponent(igUserId)}/media_publish`, {
       creation_id: parent.id,
       access_token: igAccessToken,
-    });
+    }, { retry: false });
 
     // Clean up temporary Firebase Storage objects now that Meta has ingested the carousel
     await Promise.allSettled(
@@ -599,7 +620,7 @@ async function publishStoryToInstagram(rawStoryId, options = {}) {
 
     let permalink = null;
     try {
-      const permRes = await fetch(
+      const permRes = await netFetch(
         `${GRAPH_API_BASE}/${encodeURIComponent(published.id)}?fields=permalink&access_token=${encodeURIComponent(igAccessToken)}`
       );
       const permData = await permRes.json().catch(() => ({}));
@@ -656,6 +677,7 @@ module.exports = {
   downloadPrivateStorageObject,
   getApprovalState,
   graphPost,
+  netFetch,
   waitForContainerReady,
   publishStoryToInstagram,
   DEFAULT_IG_USER_ID,

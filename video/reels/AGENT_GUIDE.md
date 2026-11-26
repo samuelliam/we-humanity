@@ -22,14 +22,21 @@ You write one file, `Scene.tsx`: a silent 9:16 explainer (1080×1920, 30 fps) fo
   - `<Label>Heated air rises</Label>` — plain literal text, one to four words, no digits, and true according to the slide.
 - `<Photo slide={2} x y width height camera={[{at, x, y, zoom}, …]}>` draws the image and its credit. Times are seconds from the start of the chapter; x and y are 0–1 in the image; zoom ≥ 1. Not every slide needs its photo.
 - **AI-made images can contain invented signs, plaques, dates or lettering. Frame the camera so none is readable, for the whole move.** If you cannot, draw instead.
-- Keep words inside x 80–1000 and y 250–1500. Nothing may overlap words or a photo's credit (bottom-left of the photo). Words must not be cut off.
-- Sizes: heading 84 (min 72), body 44–56, cta 56, stat 90+, label 30+. A heading of 10+ words needs about 5 lines (470 px) at 84. Body text runs about 40 characters per line at size 50, 67 px per line.
-- Reading time: each heading and body must be on screen for at least (words ÷ 5.5) seconds plus a second for its entrance. Usually heading first, then body replaces it.
-- Export exactly one thing: `export const chapters: Chapter[] = [{slide: 1, seconds: 6.6, Component: Cover}, …];` — plain numbers, every slide once and in order, 3–12 s each, 25–45 s in total.
+- **Platform interface:** TikTok and Instagram draw over the video, and tall phones crop about 55 px off each side.
+  - Keep words inside x 100–980 and y 340–1570, and left of x 900 anywhere below y 880, where the like and comment buttons sit.
+  - The kit's `CARD` (x 100, y 340, 880 × 680) and `TEXT` (x 100, y 1060, 790 wide, down to y 1570) are the standard places; use them unless a scene needs something else.
+  - Nothing may overlap words or a photo's credit (bottom-left of the photo). Words must not be cut off.
+- Sizes: heading 84 (min 72), body 44–56, cta 56, stat 90+, label 30+. In the 790 px text column a heading runs about 15 characters per line at 84 (90 px per line). Leave the body's `size` out in `TEXT`: it sizes itself to fill the text area.
+- **Narration.** When a slide in `brief.json` has `narration`, a voice reads its heading, then its body (and sometimes the cta) at the times given (`start`, `seconds`, from the start of the chapter). The kit plays the audio; you never add audio.
+  - Show each text **while it is spoken**: the heading from `narration.heading.start` to its end, then the body during `narration.body`. Use `const n = useNarration(2)` from `./kit` and pass `at={n.body.start}` and similar, rather than copying numbers.
+  - The chapter's `seconds` must be at least `narration.minSeconds`, written as a plain number. Round up and allow about one extra second.
+  - Let the picture move with the words: reveal a drawing's part as the sentence names it.
+- Without narration, each heading and body must be on screen for at least (words ÷ 5.5) seconds plus a second for its entrance. Usually heading first, then body replaces it.
+- Export exactly one thing: `export const chapters: Chapter[] = [{slide: 1, seconds: 6.6, Component: Cover}, …];` — plain numbers, every slide once and in order, 3–20 s each, 25–90 s in total.
 - Plain function components. No loops except array methods, no `new`, classes, async, `any`, casts (only `as const`), regular expressions, `Math.random` (use `random(seed)`), dates, event handlers, refs, URLs or browser globals. Index arrays with numbers only.
-- The kit draws the header, progress bar, handle and chapter fades. Do not redraw them.
+- The kit draws the header, progress bar and chapter fades. Do not redraw them, and do not add the account handle: the platforms show it.
 
 ## Motion helpers
-`useSeconds()` gives seconds in this chapter; `ramp(t, from, to)` gives 0→1; `presence(t, at, until)` fades in and out; `mix(a, b, p)` blends. `COLORS` is the palette; use it rather than new colours.
+`useSeconds()` gives seconds in this chapter; `useNarration(slide)` gives `{heading, body, cta}` as `{start, end}` (or null when silent); `ramp(t, from, to)` gives 0→1; `presence(t, at, until)` fades in and out; `mix(a, b, p)` blends. `COLORS` is the palette; use it rather than new colours.
 
 Finish by rereading `Scene.tsx` against the hard rules. Edit only `Scene.tsx`.

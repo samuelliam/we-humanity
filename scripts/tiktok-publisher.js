@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const {
+  netFetch,
   loadDotEnv,
   loadServiceAccount,
   getGoogleAccessToken,
@@ -151,7 +152,7 @@ function getSlideFiles(storyId) {
 async function pollTikTokStatus(publishId, accessToken) {
   for (let i = 0; i < POLL_ATTEMPTS; i++) {
     await new Promise((r) => setTimeout(r, 2000));
-    const res = await fetch(`${TIKTOK_API_BASE}/post/publish/status/fetch/`, {
+    const res = await netFetch(`${TIKTOK_API_BASE}/post/publish/status/fetch/`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,

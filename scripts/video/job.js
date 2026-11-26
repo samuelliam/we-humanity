@@ -12,10 +12,12 @@ const {loadDotEnv} = require('../instagram-publisher');
 const {checkSource, checkQa, REELS_DIR} = require('./check');
 const {prepareBrief, sourceHash, readMeta, carouselApproval, sha256} = require('./brief');
 const {runClaude, runOpenCode} = require('./agents');
-const {render, probe, poster} = require('./render');
+const {renderWithRetry, isCrash, probe, poster} = require('./render');
+const {narrate} = require('./voice');
 const {STORY_ID, readState, writeState, videoPath, posterPath, scenePath} = require('./state');
 
 const MAX_REPAIRS = 2;
+const CRASH_MESSAGE = "Rendering crashed twice; this isn't the video's code. Press Retry render (no AI cost); if it keeps happening, check Console for chrome-headless-shell crash reports.";
 const EXAMPLE = path.join(REELS_DIR, 'fixtures', 'shophouse');
 
 const TASK = 'Read AGENT_GUIDE.md first, then brief.json, every image in previews/, kit/ and example/. Then write Scene.tsx for the story in brief.json by editing the existing placeholder file. Edit no other file.';
@@ -38,22 +40,24 @@ function prepareFolders(work, brief) {
 }
 
 /** Returns the problems with the agent's scene, plus what a reviewer should look at. */
-async function examine({agent, build, brief, onSpawn}) {
+async function examine({agent, build, brief, onSpawn, draw = renderWithRetry}) {
   const scene = path.join(agent, 'Scene.tsx');
   if (fs.lstatSync(scene).isSymbolicLink()) return {errors: ['Scene.tsx must be a plain file.'], source: ''};
   const source = fs.readFileSync(scene, 'utf8');
   // Security rules first: nothing is copied into the build folder until they pass.
-  const unsafe = checkSource(source, {slideCount: brief.slides.length});
+  const minSeconds = Object.fromEntries(brief.slides.map((s) => [s.index, s.narration?.minSeconds || 0]));
+  const unsafe = checkSource(source, {slideCount: brief.slides.length, minSeconds});
   if (unsafe.length) return {errors: unsafe, source};
   fs.writeFileSync(path.join(build, 'src', 'Scene.tsx'), source);
-  const typed = checkSource(source, {slideCount: brief.slides.length, projectDir: build});
+  const typed = checkSource(source, {slideCount: brief.slides.length, projectDir: build, minSeconds});
   if (typed.length) return {errors: typed, source};
   try {
-    const events = await render(build, 'qa', {onSpawn});
+    const events = await draw(build, 'qa', {onSpawn});
     const frames = JSON.parse(fs.readFileSync(events.find((e) => e.type === 'qa').file, 'utf8'));
     const seconds = [...source.slice(source.indexOf('export const chapters')).matchAll(/seconds:\s*([\d.]+)/g)].map((m) => Math.round(Number(m[1]) * 30));
     return {...checkQa(frames, brief, seconds), source};
   } catch (err) {
+    if (err.crash || isCrash(err.message)) throw Object.assign(new Error(CRASH_MESSAGE), {renderCrashed: true, detail: String(err.message).slice(0, 1500)});
     return {errors: [`The video failed to render: ${err.message.split('\n')[0].slice(0, 500)}`], source};
   }
 }
@@ -62,8 +66,9 @@ async function runJob(storyId, jobId, deps = {}) {
   const claude = deps.runClaude || runClaude;
   const openCode = deps.runOpenCode || runOpenCode;
   const prepare = deps.prepareBrief || prepareBrief;
+  const speak = deps.narrate || narrate;
   const inspect = deps.examine || examine;
-  const draw = deps.render || render;
+  const draw = deps.render || renderWithRetry;
   const work = path.join(fs.realpathSync(os.tmpdir()), 'wehumanity-reels', jobId);
   let child = null;
   let childIsGroup = false;
@@ -85,12 +90,30 @@ async function runJob(storyId, jobId, deps = {}) {
     const previewDir = path.join(work, 'agent', 'previews');
     for (const dir of [publicDir, previewDir]) fs.mkdirSync(dir, {recursive: true});
     const {brief, sourceHash: source} = await prepare(storyId, {publicDir, previewDir});
+    update({stage: 'Recording the narration'});
+    const voice = await speak(brief.slides, {
+      publicDir,
+      onClip: (n) => update({stage: `Recording the narration (${n} new clip${n === 1 ? '' : 's'})`}),
+      onWait: (s) => update({stage: `Waiting ${s}s for Gemini's rate limit (narration)`}),
+    });
+    halt();
+    if (voice) for (const s of brief.slides) s.narration = voice.slides.find((v) => v.index === s.index).narration;
+    update({narration: voice ? {voice: voice.voice, model: voice.model, newClips: voice.newClips} : null});
     const {agent, build} = prepareFolders(work, brief);
     update({sourceHash: source, title: brief.title, credits: brief.slides.map((s) => ({slide: s.index, aiGenerated: s.image.aiGenerated, credit: s.image.aiGenerated ? 'AI illustration' : s.image.credit}))});
     const attempts = [];
     let useBackup = false;
     let result = null;
-    for (let round = 0; round <= MAX_REPAIRS; round++) {
+    // Retrying after a crash: check the scene that was already written before paying an agent again.
+    if (deps.reuseScene) {
+      fs.writeFileSync(path.join(agent, 'Scene.tsx'), deps.reuseScene);
+      update({stage: 'Checking the saved video (no AI cost)', attempts});
+      result = await inspect({agent, build, brief, onSpawn: (c) => onSpawn(c, true)});
+      halt();
+      attempts.push({round: 'saved scene', agent: 'none', model: null, costUsd: 0, error: null, checks: result.errors});
+      update({attempts});
+    }
+    for (let round = deps.reuseScene ? 1 : 0; round <= MAX_REPAIRS && !(result && !result.errors.length); round++) {
       halt();
       const prompt = round === 0 ? TASK : repairTask(result.errors);
       const ask = async (runner, name) => {
@@ -116,7 +139,6 @@ async function runJob(storyId, jobId, deps = {}) {
       halt();
       attempts[attempts.length - 1].checks = result.errors;
       update({attempts});
-      if (!result.errors.length) break;
     }
     if (result.errors.length) {
       fs.writeFileSync(scenePath(storyId), result.source);
@@ -128,7 +150,7 @@ async function runJob(storyId, jobId, deps = {}) {
     halt();
     const rendered = events.find((e) => e.type === 'video').output;
     const info = (deps.probe || probe)(rendered);
-    if (info.codec_name !== 'h264' || info.width !== 1080 || info.height !== 1920 || info.r_frame_rate !== '30/1' || info.duration < 24.9 || info.duration > 45.1) {
+    if (info.codec_name !== 'h264' || info.width !== 1080 || info.height !== 1920 || info.r_frame_rate !== '30/1' || info.duration < 24.9 || info.duration > 90.1 || (voice && !info.audio)) {
       throw new Error(`The rendered file is not as expected: ${JSON.stringify(info)}`);
     }
     // The story may have been re-approved or re-styled while the video was being made.
@@ -148,7 +170,12 @@ async function runJob(storyId, jobId, deps = {}) {
   } catch (err) {
     if (err.superseded) return;
     try {
+      if (err.renderCrashed) fs.writeFileSync(scenePath(storyId), fs.readFileSync(path.join(work, 'agent', 'Scene.tsx'), 'utf8'));
+    } catch { /* nothing to keep */ }
+    try {
       update({
+        renderCrashed: Boolean(err.renderCrashed),
+        errorDetail: err.detail || null,
         status: stopping || err.stopped ? 'stopped' : 'failed', finishedAt: new Date().toISOString(),
         error: stopping || err.stopped ? 'Stopped by you.' : String(err.message || err).slice(0, 800), checks: err.checks || [],
       });
@@ -162,11 +189,12 @@ async function runJob(storyId, jobId, deps = {}) {
 module.exports = {runJob, examine, prepareFolders, MAX_REPAIRS};
 
 if (require.main === module) {
-  const [storyId, jobId] = process.argv.slice(2);
+  const [storyId, jobId, flag] = process.argv.slice(2);
   if (!STORY_ID.test(storyId || '') || !/^video-[a-z0-9-]{8,60}$/.test(jobId || '')) {
     console.error('usage: node scripts/video/job.js <storyId> <jobId>');
     process.exit(2);
   }
   loadDotEnv();
-  runJob(storyId, jobId).then(() => process.exit(0), (err) => { console.error(err); process.exit(1); });
+  const reuseScene = flag === '--reuse-scene' && fs.existsSync(scenePath(storyId)) ? fs.readFileSync(scenePath(storyId), 'utf8') : null;
+  runJob(storyId, jobId, reuseScene ? {reuseScene} : {}).then(() => process.exit(0), (err) => { console.error(err); process.exit(1); });
 }

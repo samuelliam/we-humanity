@@ -415,6 +415,26 @@ console.log('Existing backlog Story bypass checks passed.');
     if (realToken !== undefined) process.env.IG_ACCESS_TOKEN = realToken;
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
+  // Specimen plate replaced the inset card: whole image, never cropped; old design plans still map to it.
+  assert.ok(!wf4RenderCode.includes('layout === "inset_museum_card"'), 'the inset card layout is retired');
+  assert.ok(wf4RenderCode.includes('inset_museum_card: "specimen_plate"'), 'old design plans must map to the specimen plate');
+  assert.ok(wf4DesignPrompt.includes('"specimen_plate"') && !wf4DesignPrompt.includes('inset_museum_card'), 'the designer must be offered the specimen plate');
+  const plateDesign = { text: JSON.stringify({ theme_palette: 'archival-warm', slides: ['cover_hero', 'inset_museum_card', 'split_top_photo', 'legacy_closing'].map((layout, i) => ({ slide_index: i + 1, layout })) }) };
+  const plateRender = renderSlides({ first: () => ({ json: plateDesign }) }, renderLookup(renderPayload, renderCopy));
+  assert.strictEqual(plateRender[1].json.layout, 'specimen_plate');
+  assert.ok(plateRender[1].json.svg.includes('preserveAspectRatio="xMidYMid meet"'), 'the specimen plate must show the whole image');
+  assert.deepStrictEqual(plateRender[1].json.layoutWarnings, [], 'the specimen plate must not overlap');
+
+  // Teaser openers ("Discover how …") are banned in the copy prompts and stripped from rendered copy.
+  assert.ok(wf4CopyPrompt.includes('Never open a headline, subtitle or body with a teaser phrase'), 'WF4 copy prompt must ban teaser openers');
+  assert.ok(!wf4CopyPrompt.includes('what the reader will discover by swiping'), 'the subtitle rule must not invite "Discover how"');
+  assert.ok(factualCopy.includes('Never open a headline, subtitle or body with a teaser phrase'), 'the factual profile must ban teaser openers too');
+  const teaserCopy = { ...renderCopy, slides: renderCopy.slides.map((sl) => ({ ...sl, body: sl.slide_index === 1 ? 'Discover how colonial builders cooled homes without power.' : sl.body, headline: sl.slide_index === 2 ? 'See how the **airwell** worked' : sl.headline })) };
+  const teaserRender = renderSlides({ first: () => ({ json: renderDesign }) }, renderLookup(renderPayload, teaserCopy));
+  assert.strictEqual(teaserRender[0].json.slides[0].body, 'Colonial builders cooled homes without power.');
+  assert.ok(teaserRender[0].json.slides[1].heading.startsWith('The **airwell**'), teaserRender[0].json.slides[1].heading);
+  assert.ok(!/discover how|see how/i.test(teaserRender.map((r) => r.json.svg).join('')), 'no teaser opener may reach a slide');
+
   // WF5 makes videos for review only.
   const wf5 = JSON.parse(fs.readFileSync(path.join(__dirname, 'n8n', 'WF5-story-video.json'), 'utf8'));
   assert.strictEqual(wf5.active, false, 'WF5 must be exported inactive');
@@ -433,6 +453,7 @@ console.log('Existing backlog Story bypass checks passed.');
   if (fs.existsSync(path.join(__dirname, 'video', 'reels', 'node_modules'))) {
     require('./scripts/video/check.test').run();
     await require('./scripts/video/job.test').run();
+    await require('./scripts/video/voice.test').run();
   } else {
     console.log('Video checks skipped: run npm install in video/reels.');
   }

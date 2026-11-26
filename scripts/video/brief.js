@@ -9,10 +9,13 @@ const {
   getPrivateStoryManifestObjectPath, downloadPrivateStorageObject,
 } = require('../instagram-publisher');
 const {RENDERS_DIR} = require('./state');
+const {withoutTeaser} = require('./voice');
 
 const EXT = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp'};
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
 const clean = (value, max) => String(value || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+/** Slide text for a video: older carousels open with "Discover how …"; screen and voice both drop it. */
+const copyText = (value, max) => withoutTeaser(clean(value, max));
 
 function readMeta(storyId) {
   try { return JSON.parse(fs.readFileSync(path.join(RENDERS_DIR, `${storyId}.meta.json`), 'utf8')); } catch { return {}; }
@@ -84,7 +87,7 @@ async function prepareBrief(storyId, {publicDir, previewDir}) {
     if (!width || !height) throw new Error(`Slide ${index}: the image could not be read.`);
     execFileSync('/usr/bin/sips', ['-Z', '900', '-s', 'format', 'jpeg', '-s', 'formatOptions', '75', full, '--out', path.join(previewDir, `s${index}.jpg`)], {stdio: 'ignore'});
     slides.push({
-      index, heading: clean(text.heading, 300), body: clean(text.body, 600), cta: clean(text.cta, 120),
+      index, heading: copyText(text.heading, 300), body: copyText(text.body, 600), cta: clean(text.cta, 120),
       image: {
         file, width, height, subject: clean(String(asset.Name || '').split(' — ').slice(1).join(' — ') || asset.Name, 240),
         aiGenerated: Boolean(asset['AI Generated']), license: clean(asset.License, 60), credit: clean(asset.Credit, 600), creditShort: creditShort(asset),
@@ -94,4 +97,4 @@ async function prepareBrief(storyId, {publicDir, previewDir}) {
   return {brief: {version: 1, storyId, title: clean(meta.title, 200), pillar: clean(meta.pillar, 60) || 'Form and function', slides}, sourceHash: sourceHash(meta)};
 }
 
-module.exports = {prepareBrief, carouselApproval, sourceHash, storyCopy, readMeta, creditShort, sha256};
+module.exports = {prepareBrief, carouselApproval, sourceHash, storyCopy, readMeta, creditShort, copyText, sha256};

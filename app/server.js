@@ -27,6 +27,7 @@ const { getTikTokAuthUrl, exchangeTikTokCode, readTikTokToken, publishStoryToTik
 const videoState = require('../scripts/video/state');
 const { carouselApproval, readMeta: readVideoMeta, sourceHash: videoSourceHash } = require('../scripts/video/brief');
 const { publishVideo, approveVideo, videoApproval, isPublishing, caption: videoCaption } = require('../scripts/video-publisher');
+const { isCrash } = require('../scripts/video/render');
 
 loadDotEnv();
 
@@ -1002,12 +1003,22 @@ function getVideoStatus(storyId) {
     ...shown,
     carouselApproved: carousel.approved,
     canGenerate: carousel.approved && !busyWith && !isPublishing(storyId),
+    canRetryRender: canReuseScene(state, storyId),
     busyWith: busyWith && busyWith !== storyId ? busyWith : null,
     stale: approval?.reason === 'story_changed',
     approved: Boolean(approval?.approved),
     caption: state ? videoCaption(storyId, state) : '',
     url: state?.video ? `/api/stories/${storyId}/video/file?v=${state.video.sha256.slice(0, 12)}` : null,
   };
+}
+
+/** A job that failed only because the browser crashed can be retried from its saved scene, with no AI cost. */
+function canReuseScene(state, storyId) {
+  if (state?.status !== 'failed' || !fs.existsSync(videoState.scenePath(storyId))) return false;
+  if (state.renderCrashed) return true;
+  // Jobs from before crashes were recognised: every check was a browser crash.
+  const checks = state.attempts?.at(-1)?.checks || [];
+  return checks.length > 0 && checks.every((c) => isCrash(c));
 }
 
 function startVideo(storyId) {
@@ -1017,11 +1028,12 @@ function startVideo(storyId) {
   if (isPublishing(storyId)) return { status: 409, error: 'This video is being sent. Wait for that to finish.' };
   const jobId = `video-${Date.now().toString(36)}-${crypto.randomBytes(6).toString('hex')}`;
   const previous = videoState.readState(storyId);
+  const reuse = canReuseScene(previous, storyId);
   videoState.writeState(storyId, {
-    jobId, status: 'running', stage: 'Starting', progress: 0, startedAt: new Date().toISOString(), publishes: previous?.publishes || {},
+    jobId, status: 'running', stage: reuse ? 'Retrying the saved video' : 'Starting', progress: 0, reusedScene: reuse, startedAt: new Date().toISOString(), publishes: previous?.publishes || {},
   });
   // Detached: the job must outlive a Studio restart.
-  const child = spawn(process.execPath, [path.join(ROOT_DIR, 'scripts', 'video', 'job.js'), storyId, jobId], { cwd: ROOT_DIR, detached: true, stdio: 'ignore' });
+  const child = spawn(process.execPath, [path.join(ROOT_DIR, 'scripts', 'video', 'job.js'), storyId, jobId, ...(reuse ? ['--reuse-scene'] : [])], { cwd: ROOT_DIR, detached: true, stdio: 'ignore' });
   child.on('error', () => {
     const state = videoState.readState(storyId);
     if (state?.jobId === jobId) videoState.writeState(storyId, { ...state, status: 'failed', error: 'The video job could not start.' });

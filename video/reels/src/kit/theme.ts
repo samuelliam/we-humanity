@@ -18,8 +18,16 @@ export const FPS = 30;
 export const WIDTH = 1080;
 export const HEIGHT = 1920;
 
-/** Usable area, clear of the TikTok and Instagram interface. */
-export const SAFE = {left: 80, right: 80, top: 250, bottom: 1500, width: 920} as const;
+/**
+ * Clear of the TikTok and Instagram interface. Tall phones crop about 55 px off each side, the
+ * search bar covers the top 240 px, the buttons cover x > 900 from y 880 to 1640, and the account
+ * name and caption start near y 1600.
+ */
+export const SAFE = {left: 100, right: 980, top: 250, bottom: 1570, railX: 900, railTop: 880, railBottom: 1640} as const;
+
+/** The standard places for the picture and the words. */
+export const CARD = {x: 100, y: 340, width: 880, height: 680} as const;
+export const TEXT = {x: 100, y: 1060, width: 790} as const;
 
 export const SERIF = 'Georgia, "Times New Roman", serif';
 export const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';

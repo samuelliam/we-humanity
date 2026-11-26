@@ -48,7 +48,10 @@ function approveVideo(storyId) {
 function caption(storyId, state) {
   const meta = readMeta(storyId);
   const credits = (state.credits || []).filter((c) => !c.aiGenerated).map((c) => c.credit);
-  const ai = (state.credits || []).some((c) => c.aiGenerated) ? ['Some images are AI illustrations.'] : [];
+  const ai = [
+    ...((state.credits || []).some((c) => c.aiGenerated) ? ['Some images are AI illustrations.'] : []),
+    ...(state.narration ? ['Narration: AI voice.'] : []),
+  ];
   const tail = [...(credits.length ? [`Image credits:\n${credits.join('\n')}`] : []), ...ai].join('\n\n');
   const text = String(meta.instagramCaption || meta.title || 'WE, HUMANITY');
   if (!tail) return text.slice(0, 2200);
@@ -71,14 +74,14 @@ async function postReel({storyId, state, data, mark}) {
     mark('publishing'); // from here a lost reply may still mean the Reel is live
     let published;
     try {
-      published = await ig.graphPost(`/${user}/media_publish`, {creation_id: container.id, access_token: token});
+      published = await ig.graphPost(`/${user}/media_publish`, {creation_id: container.id, access_token: token}, {retry: false});
     } catch (err) {
       if (!err.rejected) err.unknown = true;
       throw err;
     }
     let permalink = null;
     try {
-      const res = await fetch(`${ig.GRAPH_API_BASE}/${encodeURIComponent(published.id)}?fields=permalink&access_token=${encodeURIComponent(token)}`);
+      const res = await ig.netFetch(`${ig.GRAPH_API_BASE}/${encodeURIComponent(published.id)}?fields=permalink&access_token=${encodeURIComponent(token)}`);
       permalink = (await res.json()).permalink || null;
     } catch { /* the Reel is posted; the link is optional */ }
     return {id: published.id, permalink};
@@ -91,7 +94,7 @@ async function postTikTokDraft({data, mark}) {
   if (data.length > 64 * 1024 * 1024) throw new Error('The video is larger than TikTok accepts in one upload (64 MB).');
   const token = await tiktok.getValidTikTokAccessToken();
   // The inbox endpoint only creates a draft; it cannot post publicly, whatever TIKTOK_POST_MODE is.
-  const res = await fetch(`${tiktok.TIKTOK_API_BASE}/post/publish/inbox/video/init/`, {
+  const res = await ig.netFetch(`${tiktok.TIKTOK_API_BASE}/post/publish/inbox/video/init/`, {
     method: 'POST',
     headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json; charset=UTF-8'},
     body: JSON.stringify({source_info: {source: 'FILE_UPLOAD', video_size: data.length, chunk_size: data.length, total_chunk_count: 1}}),

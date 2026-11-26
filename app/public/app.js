@@ -1278,7 +1278,7 @@ function renderVideo(v) {
     status = v.stale
       ? 'The story changed after this video was made. Approve the carousel and generate again.'
       : v.approved ? 'Approved. Ready to download or send.' : 'Ready for review. Watch it to the end before approving.';
-    status += ` ${v.video.durationSec}s · ${(v.video.bytes / 1e6).toFixed(1)} MB · made by ${v.agent}${cost ? ` (about $${cost.toFixed(2)} at API rates)` : ''}.`;
+    status += ` ${v.video.durationSec}s · ${(v.video.bytes / 1e6).toFixed(1)} MB · ${v.narration ? `narrated by Gemini (${v.narration.voice})` : 'silent'} · made by ${v.agent}${cost ? ` (about $${cost.toFixed(2)} at API rates)` : ''}.`;
   } else if (v.busyWith && !running) status += ' Another video is being made.';
   videoEls.status.textContent = status;
   videoEls.status.dataset.error = String(v.status === 'failed' || Boolean(v.stale));
@@ -1301,7 +1301,7 @@ function renderVideo(v) {
 
   const usable = ready && !v.stale;
   videoEls['generate-btn'].hidden = running;
-  videoEls['generate-btn'].textContent = ready || v.status === 'failed' || v.status === 'stopped' ? 'Generate Again' : 'Generate Video';
+  videoEls['generate-btn'].textContent = v.canRetryRender ? 'Retry render (no AI cost)' : ready || v.status === 'failed' || v.status === 'stopped' ? 'Generate Again' : 'Generate Video';
   videoEls['generate-btn'].className = `btn ${usable ? 'btn-secondary' : 'btn-primary'}`;
   videoEls['generate-btn'].disabled = videoBusy || !v.canGenerate;
   videoEls['stop-btn'].hidden = !running;
@@ -1329,6 +1329,7 @@ function renderVideo(v) {
       ...labels, ...stats,
       ...(ai.length ? [`AI illustrations on slide${ai.length > 1 ? 's' : ''} ${ai.join(', ')}: check that no invented sign, date or lettering is readable.`] : []),
       'Drawings show only what the text says.',
+      ...(v.narration ? ['Listen to the narration: every word right, names pronounced well, no skipped words.'] : []),
     ]);
     fillList(videoEls.credits, (v.credits || []).map((c) => `${c.slide}. ${c.credit}`));
     videoEls.caption.textContent = v.caption || '';

@@ -12,7 +12,8 @@ const ts = () => require(path.join(REELS_DIR, 'node_modules', 'typescript'));
 
 const FPS = 30;
 const MIN_SECONDS = 25;
-const MAX_SECONDS = 45;
+const MAX_SECONDS = 90;
+const MAX_CHAPTER_SECONDS = 20;
 const MAX_SOURCE_BYTES = 60 * 1024;
 const WORDS_PER_SECOND = 5.5;
 const QA_STEP = 15;
@@ -41,7 +42,7 @@ const ELEMENTS = new Set([
   'radialGradient', 'stop', 'clipPath', 'mask', 'filter', 'feGaussianBlur', 'feOffset', 'feBlend', 'pattern', 'marker',
 ]);
 
-function checkSource(source, {slideCount, projectDir} = {}) {
+function checkSource(source, {slideCount, projectDir, minSeconds = {}} = {}) {
   const errors = [];
   if (Buffer.byteLength(source) > MAX_SOURCE_BYTES) return [`Scene.tsx is larger than ${MAX_SOURCE_BYTES / 1024} KB.`];
   const t = ts();
@@ -166,7 +167,10 @@ function checkSource(source, {slideCount, projectDir} = {}) {
       const order = rows.map((r) => r.slide).join(',');
       const want = Array.from({length: slideCount ?? rows.length}, (_, i) => i + 1).join(',');
       if (order !== want) errors.push(`Chapters must cover slides ${want} in order (found ${order}).`);
-      for (const r of rows) if (r.seconds < 3 || r.seconds > 12) errors.push(`Chapter ${r.slide} lasts ${r.seconds}s; keep each between 3 and 12 seconds.`);
+      for (const r of rows) {
+        if (r.seconds < 3 || r.seconds > MAX_CHAPTER_SECONDS) errors.push(`Chapter ${r.slide} lasts ${r.seconds}s; keep each between 3 and ${MAX_CHAPTER_SECONDS} seconds.`);
+        if (minSeconds[r.slide] && r.seconds < minSeconds[r.slide]) errors.push(`Chapter ${r.slide} lasts ${r.seconds}s but its narration needs at least ${minSeconds[r.slide]}s (narration.minSeconds).`);
+      }
       const total = rows.reduce((sum, r) => sum + r.seconds, 0);
       if (total < MIN_SECONDS || total > MAX_SECONDS) errors.push(`The video lasts ${total.toFixed(1)}s; it must be ${MIN_SECONDS}–${MAX_SECONDS}s.`);
     }
@@ -226,7 +230,9 @@ function checkQa(frames, brief, chapterFrames) {
         if (i.x < 0 || i.y < 0 || i.x + i.w > 1080 || i.y + i.h > 1920) add(`edge ${name}`, frame, `${name} runs off the screen.`);
         continue;
       }
-      if (i.x < 40 || i.x + i.w > 1040 || i.y < 230 || i.y + i.h > 1512) add(`safe ${name}`, frame, `${name} leaves the safe area (x 40–1040, y 230–1512); it covers x ${i.x}–${i.x + i.w}, y ${i.y}–${i.y + i.h}.`);
+      const where = `it covers x ${i.x}–${i.x + i.w}, y ${i.y}–${i.y + i.h}`;
+      if (i.x < 96 || i.x + i.w > 984 || i.y < 330 || i.y + i.h > 1574) add(`safe ${name}`, frame, `${name} leaves the safe area (x 100–980, y 340–1570): ${where}.`);
+      else if (i.x + i.w > 904 && i.y + i.h > 880 && i.y < 1640) add(`rail ${name}`, frame, `${name} runs under the TikTok/Instagram buttons (right of x 900 between y 880 and 1640): ${where}.`);
       if (i.clipped || i.wide) add(`clip ${name}`, frame, `${name} is cut off by its container.`);
     }
     for (let a = 0; a < words.length; a++) for (let b = a + 1; b < words.length; b++) {
@@ -245,9 +251,23 @@ function checkQa(frames, brief, chapterFrames) {
   }
 
   const errors = [...problems.values()];
-  for (const slide of brief.slides) {
+  for (const [i, slide] of brief.slides.entries()) {
     for (const field of ['heading', 'body', 'cta']) {
       if (!slide[field]) continue;
+      const clip = slide.narration?.[field];
+      if (clip) {
+        // Narrated: the words must be on screen while they are being spoken.
+        const from = bounds[i] + Math.ceil((clip.start + 0.2) * FPS);
+        const to = bounds[i] + Math.floor((clip.start + clip.seconds - 0.2) * FPS);
+        const due = frames.filter((f) => f.frame >= from && f.frame <= to);
+        const ref = `s${slide.index}.${field}`;
+        const shownWhile = due.filter((f) => f.items.some((x) => x.kind === 'copy' && x.ref === ref && x.opacity >= 0.9)).length;
+        if (due.length && shownWhile < due.length * 0.8) {
+          const at = (bounds[i] / FPS + clip.start).toFixed(1);
+          errors.push(`Slide ${slide.index} ${field} is spoken from ${at}s for ${clip.seconds}s but is on screen for only ${Math.round((shownWhile / due.length) * 100)}% of that time; show it while it is spoken.`);
+        }
+        continue;
+      }
       const need = Math.max(0.5, slide[field].replace(/\*/g, '').split(/\s+/).length / WORDS_PER_SECOND);
       const got = visible.get(`s${slide.index}.${field}`) || 0;
       if (!got) errors.push(`Slide ${slide.index} ${field} never appears.`);
@@ -257,4 +277,4 @@ function checkQa(frames, brief, chapterFrames) {
   return {errors: errors.slice(0, 20), labels: [...labels], stats: [...stats]};
 }
 
-module.exports = {checkSource, checkTypes, checkQa, MIN_SECONDS, MAX_SECONDS, REELS_DIR};
+module.exports = {checkSource, checkTypes, checkQa, MIN_SECONDS, MAX_SECONDS, MAX_CHAPTER_SECONDS, REELS_DIR};

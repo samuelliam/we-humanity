@@ -36,7 +36,9 @@ export const Copy: React.FC<CopyProps> = ({slide, field, size, at = 0, until, co
   const text = useSlide(slide)[field];
   if (!text) throw new Error(`Slide ${slide} has no ${field}.`);
   const min = MIN_SIZE[field];
-  const fontSize = Math.max(size ?? (field === 'heading' ? 84 : min), min);
+  // Body text without a size grows to fill the standard text area (790 × 500), from 44 up to 62.
+  const auto = field === 'body' ? Math.min(62, Math.floor(Math.sqrt(589000 / text.replace(/\*\*/g, '').length) * 0.9)) : field === 'heading' ? 84 : min;
+  const fontSize = Math.max(size ?? auto, min);
   const opacity = presence(t, at, until);
   const isBody = field === 'body';
   const words = splitWords(text);

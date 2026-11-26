@@ -11,12 +11,23 @@ export type BriefImage = {
   creditShort: string;
 };
 
+/** One spoken clip; `start` is seconds from the start of the chapter. */
+export type NarrationClip = {file: string; start: number; seconds: number};
+/** When a part of the text is spoken; `file` only in older briefs. */
+export type NarrationPart = {file?: string; start: number; seconds: number};
+
 export type BriefSlide = {
   index: number;
   heading: string;
   body: string;
   cta: string;
   image: BriefImage;
+  /** Present when the video is narrated: the chapter must last at least minSeconds. */
+  narration?: {
+    /** One take for the whole slide. Older briefs have a file per part instead. */
+    audio?: NarrationClip;
+    heading?: NarrationPart; body?: NarrationPart; cta?: NarrationPart; minSeconds: number;
+  };
 };
 
 export type Brief = {

@@ -103,6 +103,9 @@ checks() {
   if "$HOME/.local/bin/claude" auth status 2>/dev/null | grep -q '"loggedIn": true'; then say "$OK" "Claude Code signed in (writes videos)"
   else say "$WARN" "Claude Code not signed in: run  claude auth login  before generating videos"; fi
   grep -qE '^VIDEO_OPENCODE_MODEL=.+' "$ROOT/.env" 2>/dev/null || say "$WARN" "no backup video agent (VIDEO_OPENCODE_MODEL in .env)"
+  if ! grep -qE '^VIDEO_NARRATION=(off|false|0|no)' "$ROOT/.env" 2>/dev/null && ! grep -qE '^GEMINI_API_KEY=.+' "$ROOT/.env" 2>/dev/null; then
+    say "$WARN" "no GEMINI_API_KEY in .env: videos cannot be narrated (or set VIDEO_NARRATION=off)"
+  fi
 }
 
 start() {

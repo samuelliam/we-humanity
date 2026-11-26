@@ -18,6 +18,19 @@
     "license": "Custom / AI Generated (WE, HUMANITY)",
     "credit": "Visual synthesis via Gemini Flash Image (WE, HUMANITY)",
     "creditShort": "AI illustration"
+   },
+   "narration": {
+    "heading": {
+     "file": "n1-heading.wav",
+     "start": 0.3,
+     "seconds": 5.27
+    },
+    "body": {
+     "file": "n1-body.wav",
+     "start": 5.92,
+     "seconds": 7.08
+    },
+    "minSeconds": 13.5
    }
   },
   {
@@ -34,6 +47,19 @@
     "license": "Public domain",
     "credit": "\"Plan of the Town of Singapore (1822) by Lieutenant Philip Jackson original.jpg\" by Lieutenant Philip Jackson, public domain, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Plan_of_the_Town_of_Singapore_(1822)_by_Lieutenant_Philip_Jackson_original.jpg).",
     "creditShort": "Lieutenant Philip Jackson · Public domain"
+   },
+   "narration": {
+    "heading": {
+     "file": "n2-heading.wav",
+     "start": 0.3,
+     "seconds": 4.22
+    },
+    "body": {
+     "file": "n2-body.wav",
+     "start": 4.87,
+     "seconds": 10.05
+    },
+    "minSeconds": 15.5
    }
   },
   {
@@ -50,6 +76,19 @@
     "license": "Custom / AI Generated (WE, HUMANITY)",
     "credit": "Visual synthesis via Gemini Flash Image (WE, HUMANITY)",
     "creditShort": "AI illustration"
+   },
+   "narration": {
+    "heading": {
+     "file": "n3-heading.wav",
+     "start": 0.3,
+     "seconds": 2.72
+    },
+    "body": {
+     "file": "n3-body.wav",
+     "start": 3.37,
+     "seconds": 8.97
+    },
+    "minSeconds": 12.9
    }
   },
   {
@@ -66,6 +105,19 @@
     "license": "Custom / AI Generated (WE, HUMANITY)",
     "credit": "Visual synthesis via Gemini Flash Image (WE, HUMANITY)",
     "creditShort": "AI illustration"
+   },
+   "narration": {
+    "heading": {
+     "file": "n4-heading.wav",
+     "start": 0.3,
+     "seconds": 2.67
+    },
+    "body": {
+     "file": "n4-body.wav",
+     "start": 3.32,
+     "seconds": 9.77
+    },
+    "minSeconds": 13.6
    }
   },
   {
@@ -82,6 +134,19 @@
     "license": "Custom / AI Generated (WE, HUMANITY)",
     "credit": "Visual synthesis via Gemini Flash Image (WE, HUMANITY)",
     "creditShort": "AI illustration"
+   },
+   "narration": {
+    "heading": {
+     "file": "n5-heading.wav",
+     "start": 0.3,
+     "seconds": 3.45
+    },
+    "body": {
+     "file": "n5-body.wav",
+     "start": 4.1,
+     "seconds": 7.32
+    },
+    "minSeconds": 12
    }
   }
  ]

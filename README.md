@@ -68,9 +68,9 @@ flowchart LR
 
 ### Story videos (WF5 + Remotion)
 
-**Purpose:** Turns an approved carousel into a silent 25–45 second 1080×1920 MP4, with code written for that story.
+**Purpose:** Turns an approved carousel into a narrated 25–90 second 1080×1920 MP4, with code written for that story.
 
-**How it works:** In Studio's **Video** tab, **Generate Video** starts `scripts/video/job.js` as a detached process. It collects the approved copy and the story's private images, has Claude Code write `Scene.tsx`, checks it, allows up to two repairs, and renders it with Remotion (`video/reels/`). If Claude is signed out or out of usage, OpenCode takes over; any other failure stops the job. WF5 starts the same job from n8n and finishes at "ready for review".
+**How it works:** In Studio's **Video** tab, **Generate Video** starts `scripts/video/job.js` as a detached process. It collects the approved copy and the story's private images, has Gemini TTS (`gemini-3.8-flash-tts`, voice Rami) read each slide's heading and body word for word (cached, so regenerating costs no new speech), has Claude Code write `Scene.tsx`, checks it, allows up to two repairs, and renders it with Remotion (`video/reels/`). If Claude is signed out or out of usage, OpenCode takes over; any other failure stops the job. WF5 starts the same job from n8n and finishes at "ready for review".
 
 **Guardrails:**
 - The agents have file tools only, work in a folder outside the repo, get no project secrets, and run inside a macOS sandbox. The scene code is checked before it runs and renders in a second sandbox with no network.
@@ -88,7 +88,7 @@ cd video/reels && npm install --ignore-scripts && npx remotion browser ensure
 claude auth login
 ```
 
-Optional `.env` settings: `VIDEO_OPENCODE_MODEL` (backup model; without it there is no backup), `VIDEO_CLAUDE_MODEL` (default: your account's default), `VIDEO_MAX_USD` (cap per Claude call, default 3). Only stories whose images are in private Firebase Storage can have a video. Requires macOS (`sandbox-exec`, `sips`) and Homebrew `ffmpeg`.
+Narration needs `GEMINI_API_KEY` in `.env`; `VIDEO_TTS_VOICE` (default `Rami`), `VIDEO_TTS_MODEL` (default `gemini-3.8-flash-tts`) and `VIDEO_NARRATION=off` (silent videos) and `VIDEO_TTS_PER_MINUTE` (default 8, under Gemini Tier 1's 10 requests per minute) are optional. Other optional settings: `VIDEO_OPENCODE_MODEL` (backup model; without it there is no backup), `VIDEO_CLAUDE_MODEL` (default: your account's default), `VIDEO_MAX_USD` (cap per Claude call, default 3). Only stories whose images are in private Firebase Storage can have a video. Requires macOS (`sandbox-exec`, `sips`) and Homebrew `ffmpeg`.
 
 ### Remotion video pilot
 
