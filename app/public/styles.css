@@ -748,6 +748,19 @@ body {
   font-size: 0.75rem;
 }
 
+.performance-auto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-block-end: 1rem;
+}
+
+.performance-helper.is-error {
+  color: var(--err);
+}
+
 .performance-feedback {
   min-block-size: 1.25em;
   margin: 0;

@@ -41,6 +41,8 @@ const performanceFeedbackEl = document.getElementById('performance-feedback');
 const performanceSnapshotsEl = document.getElementById('performance-snapshots');
 const performanceInsightsEl = document.getElementById('performance-insights');
 const savePerformanceBtn = document.getElementById('save-performance-btn');
+const performanceAutoStatusEl = document.getElementById('performance-auto-status');
+const performanceRefreshBtn = document.getElementById('performance-refresh-btn');
 const liThumbStripEl = document.getElementById('li-thumb-strip');
 const xThumbStripEl = document.getElementById('x-thumb-strip');
 
@@ -589,7 +591,8 @@ function renderPerformancePanel(story) {
     card.className = 'performance-snapshot';
     const header = document.createElement('header');
     const title = document.createElement('strong');
-    title.textContent = `${item.platform === 'tiktok' ? 'TikTok' : 'Instagram'} · ${item.window === '24h' ? '24 hours' : '7 days'}`;
+    const kind = item.format ? ` ${item.format === 'reel' ? 'Reel' : 'carousel'}` : '';
+    title.textContent = `${item.platform === 'tiktok' ? 'TikTok' : 'Instagram'}${kind} · ${item.window === '24h' ? '24 hours' : '7 days'}${item.source === 'auto' ? ' · auto' : ''}`;
     const time = document.createElement('time');
     time.textContent = formatTime(item.updatedAt || item.capturedAt);
     header.append(title, time);
@@ -607,6 +610,8 @@ function renderPerformancePanel(story) {
       ['Shares', `${formatMetricCount(item.shares)} · ${formatMetricRate(item.shares, item.reach)}`],
       ['Follows', `${formatMetricCount(item.follows)} · ${formatMetricRate(item.follows, item.reach)}`],
     ];
+    if (Number.isFinite(item.views) && item.platform === 'instagram') values.splice(1, 0, ['Views', formatMetricCount(item.views)]);
+    if (Number.isFinite(item.avgWatchSeconds)) values.push(['Avg watch', `${item.avgWatchSeconds}s`]);
     for (const [label, value] of values) {
       const pair = document.createElement('div');
       const dt = document.createElement('dt');
@@ -1435,6 +1440,41 @@ async function loadAll() {
     renderSelectedStory();
   }
 }
+
+function renderPerformanceStatus(data) {
+  if (!performanceAutoStatusEl) return;
+  const ig = data?.instagram;
+  let text;
+  if (data && data.auto === false) text = 'Automatic stats are off (PERFORMANCE_AUTO in .env).';
+  else if (!ig?.ranAt) text = 'Instagram stats will be checked within a few minutes of Studio starting, then hourly.';
+  else if (ig.error) text = `Instagram stats not collected: ${ig.error}`;
+  else text = `Instagram checked ${formatTime(ig.ranAt)}: ${ig.collected} new checkpoint${ig.collected === 1 ? '' : 's'}${ig.errors?.length ? `, ${ig.errors.length} post${ig.errors.length === 1 ? '' : 's'} failed` : ''}.`;
+  performanceAutoStatusEl.textContent = text;
+  performanceAutoStatusEl.classList.toggle('is-error', Boolean(ig?.error));
+}
+
+async function loadPerformanceStatus() {
+  try {
+    const res = await fetch('/api/performance/status');
+    if (res.ok) renderPerformanceStatus(await res.json());
+  } catch { /* shown on the next check */ }
+}
+
+performanceRefreshBtn?.addEventListener('click', async () => {
+  performanceRefreshBtn.disabled = true;
+  performanceAutoStatusEl.textContent = 'Checking Instagram…';
+  try {
+    const res = await fetch('/api/performance/refresh', { method: 'POST' });
+    renderPerformanceStatus(await res.json());
+    await loadAll();
+  } catch {
+    performanceAutoStatusEl.textContent = 'Could not reach Studio.';
+  } finally {
+    performanceRefreshBtn.disabled = false;
+  }
+});
+loadPerformanceStatus();
+setInterval(loadPerformanceStatus, 60 * 1000);
 
 runPipelineBtn.addEventListener('click', triggerPipeline);
 refreshBtn.addEventListener('click', loadAll);

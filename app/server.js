@@ -21,6 +21,7 @@ const {
   downloadPrivateStorageObject,
   getApprovalState,
   publishStoryToInstagram,
+  GRAPH_API_BASE,
 } = require('../scripts/instagram-publisher');
 const { getTikTokAuthUrl, exchangeTikTokCode, readTikTokToken, publishStoryToTikTok } = require('../scripts/tiktok-publisher');
 
@@ -28,6 +29,20 @@ const videoState = require('../scripts/video/state');
 const { carouselApproval, storyReady, readMeta: readVideoMeta, sourceHash: videoSourceHash } = require('../scripts/video/brief');
 const { publishVideo, approveVideo, videoApproval, isPublishing, caption: videoCaption } = require('../scripts/video-publisher');
 const { isCrash } = require('../scripts/video/render');
+const performance = require('../scripts/performance');
+
+// Post stats: checked hourly, so each 24-hour and 7-day checkpoint is taken within an hour of falling due.
+const PERFORMANCE_AUTO = !/^(off|false|0|no)$/i.test(process.env.PERFORMANCE_AUTO || '');
+let performanceRun = null;
+function collectPerformance() {
+  if (!performanceRun) {
+    loadDotEnv();
+    performanceRun = performance.runOnce({ graphBase: GRAPH_API_BASE })
+      .catch((err) => ({ instagram: { error: err.message } }))
+      .finally(() => { performanceRun = null; });
+  }
+  return performanceRun;
+}
 
 loadDotEnv();
 
@@ -1584,6 +1599,15 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (pathname === '/api/performance/status' && req.method === 'GET') {
+    return sendJson(res, 200, { auto: PERFORMANCE_AUTO, running: Boolean(performanceRun), ...performance.readStatus() });
+  }
+  if (pathname === '/api/performance/refresh' && req.method === 'POST') {
+    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Only accepted from Studio.' });
+    const status = await collectPerformance();
+    return sendJson(res, 200, { auto: PERFORMANCE_AUTO, ...status });
+  }
+
   const performanceMatch = req.method === 'POST' && pathname.match(/^\/api\/stories\/([^/]+)\/performance$/);
   if (performanceMatch) {
     const cleanId = String(performanceMatch[1] || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -1868,4 +1892,8 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`WE, HUMANITY Studio listening on http://127.0.0.1:${PORT}`);
+  if (PERFORMANCE_AUTO) {
+    setTimeout(collectPerformance, 2 * 60 * 1000).unref();
+    setInterval(collectPerformance, 60 * 60 * 1000).unref();
+  }
 });

@@ -292,7 +292,11 @@
                 <article class="social-doc-card performance-entry-card" aria-label="Record post performance">
                   <div class="performance-intro">
                     <h3>Post performance</h3>
-                    <p>Enter aggregate metrics from Instagram Insights or TikTok analytics. Save 24-hour and 7-day checkpoints separately.</p>
+                    <p>Instagram stats are collected automatically 24 hours and 7 days after posting. Enter TikTok numbers here by hand for now.</p>
+                  </div>
+                  <div class="performance-auto">
+                    <p id="performance-auto-status" class="performance-helper" role="status" aria-live="polite">Checking automatic stats…</p>
+                    <button type="button" class="btn btn-secondary" id="performance-refresh-btn">Check now</button>
                   </div>
                   <form id="performance-form" class="performance-form">
                     <div class="performance-select-row">
