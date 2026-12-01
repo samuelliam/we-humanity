@@ -11,7 +11,7 @@
   <div class="studio-shell">
     <header class="studio-header">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">WH</span>
+        <button type="button" class="brand-mark" id="brand-logo-btn" title="Account logo: click to make or change it" aria-label="Account logo">WH</button>
         <div>
           <h1>WE, HUMANITY Studio</h1>
           <p class="subtitle">Preview generated carousels &amp; trigger n8n workflows</p>
@@ -458,6 +458,7 @@
 
       <section class="wizard-step" data-step="6">
         <ul class="wizard-summary" id="wz-summary"></ul>
+        <p>To give the account a logo, click the logo square at the top left of Studio (or choose <strong>Logo…</strong> in the account picker).</p>
         <p>To make a first story, switch to the account and press <strong>Generate Story &amp; Carousel</strong>. That uses Gemini (your credits); generating its video afterwards uses one video-agent run on your Claude plan.</p>
         <div class="wizard-actions"><button type="button" class="btn btn-primary" id="wz-switch">Switch to this account</button></div>
       </section>
@@ -469,6 +470,24 @@
           <button type="button" class="btn btn-secondary" id="wizard-next">Next</button>
         </div>
       </footer>
+    </div>
+  </dialog>
+
+  <dialog class="account-wizard" id="logo-dialog" aria-labelledby="logo-title">
+    <div class="wizard-shell">
+      <header class="wizard-head">
+        <h2 id="logo-title">Account logo</h2>
+        <button type="button" class="btn btn-secondary" id="logo-close">Close</button>
+      </header>
+      <section class="logo-body">
+        <p>Generate a logo to use as the account's profile picture. It is a simple symbol without words (AI images often misspell text), made to read well small and cropped to a circle.</p>
+        <label class="control-field"><span>Style hint (optional)</span><input id="wz-logo-style" maxlength="300" placeholder="e.g. a tiny friendly robot reading a newspaper, teal and orange"></label>
+        <div class="wizard-actions"><button type="button" class="btn btn-primary" id="wz-logo-generate">Generate a logo</button></div>
+        <p class="wizard-result" id="wz-logo-result" role="status"></p>
+        <div class="logo-grid" id="wz-logo-options"></div>
+        <p class="performance-helper">Each option is one Gemini image from your Google Cloud credits (a few cents). Generate as many as you like, then choose one. Studio's header shows the chosen logo.</p>
+      </section>
+
     </div>
   </dialog>
 

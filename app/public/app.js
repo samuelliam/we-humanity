@@ -1523,6 +1523,18 @@ function applyChannel() {
   }
   fillOptions(eraSelectEl, profile.eras || []);
   document.title = `${profile.name} — Content Studio`;
+  // The account's logo, or its initials (WE, HUMANITY -> WH) when it has none.
+  const mark = document.querySelector('.brand-mark');
+  if (mark) {
+    if (profile.logo) {
+      const img = new Image();
+      img.alt = '';
+      img.src = `/api/channels/${encodeURIComponent(profile.id)}/logo?v=${Date.now()}`;
+      mark.replaceChildren(img);
+    } else {
+      mark.textContent = profile.name.split(/[^A-Za-z0-9]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'WH';
+    }
+  }
   const previewHandle = document.getElementById('ig-preview-handle');
   if (previewHandle) previewHandle.textContent = profile.handle;
   const heading = document.querySelector('.studio-header h1');
@@ -1544,6 +1556,7 @@ async function loadChannels() {
     if (!channelProfiles.some((c) => c.id === currentChannel)) currentChannel = data.defaultChannel;
     channelSelectEl.replaceChildren(...channelProfiles.map((c) => new Option(c.name, c.id)));
     channelSelectEl.add(new Option('＋ Add account…', '__add'));
+    channelSelectEl.add(new Option('Logo…', '__logo'));
     channelSelectEl.add(new Option('Account settings…', '__settings'));
     channelSelectEl.value = currentChannel;
     applyChannel();
@@ -1552,9 +1565,9 @@ async function loadChannels() {
 
 channelSelectEl?.addEventListener('change', () => {
   const choice = channelSelectEl.value;
-  if (choice === '__add' || choice === '__settings') {
+  if (choice === '__add' || choice === '__settings' || choice === '__logo') {
     channelSelectEl.value = currentChannel;
-    openWizard(choice === '__settings' ? currentProfile() : null);
+    if (choice === '__logo') openLogoDialog(); else openWizard(choice === '__settings' ? currentProfile() : null);
     return;
   }
   currentChannel = choice;
@@ -1777,6 +1790,89 @@ wz('wz-save').addEventListener('click', async () => {
     wizardMessage(`Saved ${saved.name}.`);
   } catch (err) {
     wizardMessage(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// ---- Account logo (its own window: click the logo in the header, or Logo… in the account picker)
+const logoDialogEl = document.getElementById('logo-dialog');
+const logoOptions = [];
+let logoProfile = null;
+
+function openLogoDialog() {
+  logoProfile = currentProfile();
+  if (!logoProfile) return;
+  document.getElementById('logo-title').textContent = `${logoProfile.name}: logo`;
+  wz('wz-logo-result').textContent = '';
+  wz('wz-logo-result').classList.remove('is-error');
+  renderLogoOptions();
+  logoDialogEl.showModal();
+}
+document.getElementById('brand-logo-btn').addEventListener('click', openLogoDialog);
+document.getElementById('logo-close').addEventListener('click', () => logoDialogEl.close());
+
+function logoTile(src, label, actions) {
+  const tile = document.createElement('figure');
+  tile.className = 'logo-tile';
+  const img = new Image();
+  img.src = src;
+  img.alt = label;
+  const caption = document.createElement('figcaption');
+  caption.append(label, ...actions);
+  tile.append(img, caption);
+  return tile;
+}
+
+function renderLogoOptions() {
+  const id = logoProfile.id;
+  const tiles = [];
+  if (logoProfile.logo) {
+    const download = document.createElement('a');
+    download.href = `/api/channels/${encodeURIComponent(id)}/logo`;
+    download.download = `${id}-logo.png`;
+    download.className = 'btn btn-secondary';
+    download.textContent = 'Download';
+    tiles.push(logoTile(`/api/channels/${encodeURIComponent(id)}/logo?v=${Date.now()}`, 'Current logo', [download]));
+  }
+  for (const option of logoOptions.filter((o) => o.id === id)) {
+    const use = document.createElement('button');
+    use.type = 'button';
+    use.className = 'btn btn-primary';
+    use.textContent = 'Use this logo';
+    use.addEventListener('click', async () => {
+      use.disabled = true;
+      try {
+        await wizardFetch(`/api/channels/${encodeURIComponent(id)}/logo`, { method: 'POST', body: JSON.stringify({ candidate: option.candidate }) });
+        logoProfile = { ...logoProfile, logo: `${id}.logo.png` };
+        logoOptions.splice(0, logoOptions.length);
+        await loadChannels();
+        renderLogoOptions();
+        wz('wz-logo-result').textContent = 'Logo saved. Download it to use as the profile picture on TikTok and Instagram.';
+      } catch (err) {
+        wz('wz-logo-result').textContent = err.message;
+        use.disabled = false;
+      }
+    });
+    tiles.push(logoTile(option.url, 'Option', [use]));
+  }
+  wz('wz-logo-options').replaceChildren(...tiles);
+}
+
+wz('wz-logo-generate').addEventListener('click', async () => {
+  const button = wz('wz-logo-generate');
+  const result = wz('wz-logo-result');
+  button.disabled = true;
+  result.classList.remove('is-error');
+  result.textContent = 'Drawing a logo… (about 10–20 seconds)';
+  try {
+    const option = await wizardFetch(`/api/channels/${encodeURIComponent(logoProfile.id)}/logo/generate`, { method: 'POST', body: JSON.stringify({ style: wz('wz-logo-style').value }) });
+    logoOptions.unshift({ ...option, id: logoProfile.id });
+    result.textContent = '';
+    renderLogoOptions();
+  } catch (err) {
+    result.textContent = err.message;
+    result.classList.add('is-error');
   } finally {
     button.disabled = false;
   }

@@ -14,3 +14,4 @@ firebase-service-account.json
 functions/node_modules/
 .channel-secrets.json
 .tiktok-token.*.json
+channels/.logo-candidates/

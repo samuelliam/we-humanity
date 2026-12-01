@@ -81,6 +81,7 @@ function cleanProfile(p) {
     ...(String(p.source?.url || '').trim() ? {source: {url: String(p.source.url).trim()}} : {}),
     outro: String(p.outro ?? '').trim(),
     ...(String(p.voice || '').trim() ? {voice: String(p.voice).trim()} : {}),
+    ...(/^[a-z][a-z0-9-]{1,30}\.logo\.png$/.test(String(p.logo || '')) ? {logo: p.logo} : {}),
     ...(String(p.voiceStyle || '').trim() ? {voiceStyle: String(p.voiceStyle).trim()} : {}),
     prompt,
     schedule: p.schedule === 'daily' ? 'daily' : 'off',
@@ -97,6 +98,11 @@ function saveProfile(input, {update = false, dir = channels.CHANNELS_DIR} = {}) 
   const exists = fs.existsSync(file);
   if (!update && exists) errors.push(`An account with the ID "${profile.id}" already exists. Choose another ID.`);
   if (update && !exists) errors.push(`There is no account "${profile.id}" to update.`);
+  // The logo is chosen in its own step; saving the rest of the profile keeps it.
+  if (update && exists && !profile.logo) {
+    const current = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (current.logo) profile.logo = current.logo;
+  }
   if (errors.length) throw Object.assign(new Error(errors.join(' ')), {status: 400, errors});
   fs.mkdirSync(dir, {recursive: true});
   fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(profile, null, 2)}\n`);

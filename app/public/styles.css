@@ -102,7 +102,10 @@ body {
   font-weight: 700;
   letter-spacing: 0.06em;
   font-size: 0.9rem;
+  overflow: hidden;
 }
+
+.brand-mark img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
 
 .studio-header h1 {
   margin: 0;
@@ -1507,3 +1510,12 @@ body {
 .wizard-details #wz-prompt-fields { display: grid; gap: 8px; margin-top: 8px; }
 .wizard-check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
 .wizard-summary { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.7; }
+.logo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.logo-tile { margin: 0; display: grid; gap: 6px; }
+.logo-tile img { inline-size: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-muted); }
+.logo-tile figcaption { display: grid; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+button.brand-mark { border: 0; padding: 0; cursor: pointer; font: inherit; font-weight: 700; letter-spacing: 0.06em; font-size: 0.9rem; }
+button.brand-mark:hover { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.brand-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.logo-body { display: grid; gap: 10px; }
+.logo-body p { margin: 0; font-size: 14px; line-height: 1.5; }

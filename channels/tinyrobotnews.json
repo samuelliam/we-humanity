@@ -51,6 +51,8 @@
     "url": "https://news.ycombinator.com/"
   },
   "outro": "Beep boop, that's the news. Follow Tiny Robot News for your daily tech update in under a minute.",
+  "voice": "Puck",
+  "voiceStyle": "Upbeat tech-news host: quick, punchy, conversational, a little wry, like telling a friend something wild you just read. Light emphasis on the surprising word, no long pauses.",
   "prompt": {
     "voice": "Voice: punchy, curious, conversational, and direct—a candid tiny robot who cuts through corporate hype and explains complex tech shifts using plain everyday language.",
     "narrativeArc": "NARRATIVE ARC: Hook with what just happened, explain how the technology works without jargon, break down why it actually matters, and close with what it means for everyday tech users and builders.",
@@ -75,7 +77,5 @@
     "tiktok": {
       "tokenFile": ".tiktok-token.tinyrobotnews.json"
     }
-  },
-  "voice": "Puck",
-  "voiceStyle": "Upbeat tech-news host: quick, punchy, conversational, a little wry, like telling a friend something wild you just read. Light emphasis on the surprising word, no long pauses."
+  }
 }

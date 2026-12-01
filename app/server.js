@@ -1552,6 +1552,39 @@ const server = http.createServer(async (req, res) => {
   }
 
   // "Add account" wizard. Changes are accepted only from Studio's own page.
+  // Account logos: generate options (Gemini image, from your credits), pick one, and serve it.
+  const logoCandidate = req.method === 'GET' && pathname.match(/^\/api\/channels\/logo-candidates\/([a-z0-9.-]+)$/);
+  if (logoCandidate) {
+    const file = require('../scripts/logo').candidateFile(logoCandidate[1]);
+    if (!file) return sendJson(res, 404, { error: 'Not found' });
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+    return fs.createReadStream(file).pipe(res);
+  }
+  const logoMatch = pathname.match(/^\/api\/channels\/([a-z][a-z0-9-]{1,30})\/logo(\/generate)?$/);
+  if (logoMatch) {
+    const logo = require('../scripts/logo');
+    const [, id, generate] = logoMatch;
+    if (req.method === 'GET' && !generate) {
+      const file = logo.logoFile(id);
+      if (!channels.getChannel(id)?.logo || !fs.existsSync(file)) return sendJson(res, 404, { error: 'No logo' });
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' });
+      return fs.createReadStream(file).pipe(res);
+    }
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Only accepted from Studio.' });
+    try {
+      loadDotEnv();
+      const body = await readJsonBody(req);
+      if (generate) {
+        const { candidate } = await logo.generateLogo(id, { style: body.style });
+        return sendJson(res, 200, { candidate, url: `/api/channels/logo-candidates/${candidate}` });
+      }
+      return sendJson(res, 200, logo.useLogo(id, body.candidate));
+    } catch (err) {
+      return sendJson(res, err.status || 500, { error: err.message });
+    }
+  }
+
   if (pathname === '/api/voices' && req.method === 'GET') {
     const { VOICES, STYLE } = require('../scripts/video/voice');
     loadDotEnv();
