@@ -1,8 +1,8 @@
 'use strict';
 
-// Collects post stats from Instagram at fixed checkpoints after posting (24 hours and 7 days) and saves
-// them in each story's meta.performanceSnapshots, the same records Studio's Performance tab shows.
-// Read-only towards Instagram: it only asks for insights of media we published.
+// Collects post stats from Instagram and TikTok at fixed checkpoints after posting (24 hours and 7 days)
+// and saves them in each story's meta.performanceSnapshots, the same records Studio's Performance tab shows.
+// Read-only: it only asks for stats, never changes a post.
 
 const fs = require('fs');
 const path = require('path');
@@ -147,6 +147,165 @@ async function collectInstagram({dir = RENDERS_DIR, now = Date.now(), token = pr
   return result;
 }
 
+// ---------------------------------------------------------------- TikTok
+// We send drafts; the person posts them in the app, so TikTok's video IDs are not known in advance.
+// Each account video is matched to the story whose caption it carries, posted after its draft was sent.
+
+const TIKTOK_FIELDS = 'id,create_time,title,video_description,duration,share_url,view_count,like_count,comment_count,share_count';
+const TIKTOK_SCOPES_NEEDED = ['video.list'];
+
+const STOPWORDS = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'its', 'into', 'how', 'why', 'was', 'were', 'are', 'his', 'her', 'their', 'our']);
+const words = (text) => new Set(String(text || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/#\w+/g, ' ').split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOPWORDS.has(w)));
+
+/** Share of the story title's words found in the TikTok caption (0–1). */
+function captionScore(storyTitle, description) {
+  const title = words(storyTitle);
+  if (!title.size) return 0;
+  const caption = words(description);
+  let hits = 0;
+  for (const w of title) if (caption.has(w)) hits += 1;
+  return hits / title.size;
+}
+
+const flat = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** True when the TikTok text contains the opening of our own caption (the caption Studio offers to copy). */
+const sameOpening = (caption, text) => {
+  const opening = flat(caption).slice(0, 60);
+  return opening.length >= 30 && flat(text).includes(opening);
+};
+
+/** Stories sent to TikTok as drafts, with when the draft was sent. */
+function tiktokDrafts(dir = RENDERS_DIR) {
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.meta.json')); } catch { return []; }
+  const drafts = [];
+  for (const file of files) {
+    const storyId = file.slice(0, -'.meta.json'.length);
+    const meta = readJson(path.join(dir, file)) || {};
+    const video = readJson(path.join(dir, `${storyId}.video.json`))?.publishes?.tiktok;
+    const sentAt = [video?.status === 'posted' ? video.at : null, meta.tiktokPublished ? meta.tiktokPublishedAt : null]
+      .map((t) => Date.parse(t)).filter(Number.isFinite);
+    if (!sentAt.length && !meta.tiktokVideoId) continue;
+    drafts.push({storyId, title: meta.title || '', caption: meta.instagramCaption || '', sentAt: sentAt.length ? Math.min(...sentAt) : 0, videoId: meta.tiktokVideoId || null, format: video?.status === 'posted' ? 'video' : 'carousel'});
+  }
+  return drafts;
+}
+
+/** Pairs account videos with stories: a remembered ID first, then the best caption match (at least 60% of the title's words). */
+function matchTikTok(drafts, videos) {
+  const pairs = [];
+  const usedVideos = new Set();
+  for (const draft of drafts) {
+    const video = draft.videoId && videos.find((v) => String(v.id) === String(draft.videoId));
+    if (video) { pairs.push({draft, video, remembered: true}); usedVideos.add(String(video.id)); }
+  }
+  const candidates = [];
+  for (const draft of drafts.filter((d) => !pairs.some((p) => p.draft === d))) {
+    for (const video of videos.filter((v) => !usedVideos.has(String(v.id)))) {
+      if (Number(video.create_time) * 1000 < draft.sentAt - HOUR) continue;
+      const text = `${video.title || ''} ${video.video_description || ''}`;
+      const score = sameOpening(draft.caption, text) ? 1 : captionScore(draft.title, text);
+      if (score >= 0.6) candidates.push({draft, video, score});
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  const usedDrafts = new Set();
+  for (const c of candidates) {
+    if (usedDrafts.has(c.draft) || usedVideos.has(String(c.video.id))) continue;
+    usedDrafts.add(c.draft); usedVideos.add(String(c.video.id));
+    pairs.push({draft: c.draft, video: c.video, remembered: false});
+  }
+  return pairs;
+}
+
+async function listTikTokVideos(api, limit = 200) {
+  const videos = [];
+  let cursor;
+  while (videos.length < limit) {
+    const {status, body} = await api(`/video/list/?fields=${TIKTOK_FIELDS}`, {max_count: 20, ...(cursor ? {cursor} : {})});
+    const code = body?.error?.code;
+    if (code && code !== 'ok') {
+      if (/scope|permission|access_token|unauthorized/i.test(`${code} ${body.error.message}`)) throw new PermissionError(tiktokSetupMessage());
+      throw new Error(`TikTok refused the video list: ${body.error.message || code}`);
+    }
+    if (status >= 400) throw new Error(`TikTok video list failed (HTTP ${status}).`);
+    videos.push(...(body?.data?.videos || []));
+    if (!body?.data?.has_more || !body.data.cursor) break;
+    cursor = body.data.cursor;
+  }
+  return videos;
+}
+
+const tiktokSetupMessage = () => 'TikTok stats need the video.list permission (and user.info.stats for follower counts). Enable them for the app in the TikTok developer portal, add them to TIKTOK_SCOPES in .env, then reconnect TikTok in Studio.';
+
+async function collectTikTok({dir = RENDERS_DIR, now = Date.now(), api, scope = ''} = {}) {
+  const result = {collected: 0, matched: 0, unmatched: 0, errors: []};
+  const granted = String(scope).split(/[,\s]+/);
+  if (!TIKTOK_SCOPES_NEEDED.every((s) => granted.includes(s))) return {...result, error: tiktokSetupMessage()};
+  let videos;
+  try {
+    videos = await listTikTokVideos(api);
+  } catch (err) {
+    return {...result, error: err.message};
+  }
+  const pairs = matchTikTok(tiktokDrafts(dir), videos);
+  result.matched = pairs.length;
+  result.unmatched = videos.length - pairs.length;
+  for (const {draft, video} of pairs) {
+    const metaFile = path.join(dir, `${draft.storyId}.meta.json`);
+    const meta = readJson(metaFile) || {};
+    const post = {mediaId: String(video.id), postedAt: new Date(Number(video.create_time) * 1000).toISOString()};
+    const snapshots = Array.isArray(meta.performanceSnapshots) ? meta.performanceSnapshots : [];
+    const due = WINDOWS.filter((w) => {
+      const age = now - Date.parse(post.postedAt);
+      return age >= w.after && age < w.until && !snapshots.some((s) => s.platform === 'tiktok' && s.window === w.window && s.source === 'auto' && s.mediaId === post.mediaId);
+    });
+    let changed = meta.tiktokVideoId !== post.mediaId;
+    meta.tiktokVideoId = post.mediaId;
+    meta.tiktokUrl = video.share_url || meta.tiktokUrl || null;
+    for (const {window} of due) {
+      const i = snapshots.findIndex((s) => s.platform === 'tiktok' && s.window === window);
+      const previous = i >= 0 ? snapshots[i] : null;
+      const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+      const iso = new Date(now).toISOString();
+      const snapshot = {
+        platform: 'tiktok', window, source: 'auto', format: draft.format, mediaId: post.mediaId,
+        reach: n(video.view_count), views: n(video.view_count), likes: n(video.like_count), comments: n(video.comment_count),
+        shares: n(video.share_count), saves: null, follows: null, profileVisits: null, avgWatchSeconds: null,
+        ageHours: Math.round((now - Date.parse(post.postedAt)) / HOUR),
+        hookStyle: previous?.hookStyle || null, notes: previous?.notes || '', capturedAt: iso, updatedAt: iso,
+      };
+      if (snapshot.reach === null) continue;
+      if (i >= 0) snapshots[i] = snapshot; else snapshots.push(snapshot);
+      result.collected += 1;
+      changed = true;
+    }
+    if (changed) { meta.performanceSnapshots = snapshots; writeJson(metaFile, meta); }
+  }
+  return result;
+}
+
+/** Follower and like totals, when the token allows it (user.info.stats). */
+async function tiktokAccount(api, scope = '') {
+  if (!String(scope).split(/[,\s]+/).includes('user.info.stats')) return null;
+  const {body} = await api('/user/info/?fields=follower_count,following_count,likes_count,video_count');
+  const user = body?.data?.user;
+  return user ? {followers: user.follower_count, likes: user.likes_count, videos: user.video_count} : null;
+}
+
+/** TikTok's API: a POST with a JSON body, or a GET when there is none. */
+function tiktokApi(base, token) {
+  return async (endpoint, body) => {
+    const res = await fetch(`${base}${endpoint}`, {
+      method: body ? 'POST' : 'GET',
+      headers: {Authorization: `Bearer ${token}`, ...(body ? {'Content-Type': 'application/json; charset=UTF-8'} : {})},
+      ...(body ? {body: JSON.stringify(body)} : {}),
+    });
+    return {status: res.status, body: await res.json().catch(() => ({}))};
+  };
+}
+
 /** fetch() against the Graph API, returning status and parsed body. */
 function graphFetchJson(base) {
   return async (endpoint) => {
@@ -155,8 +314,8 @@ function graphFetchJson(base) {
   };
 }
 
-/** One collection run with its outcome saved for Studio to show. */
-async function runOnce({graphBase, statusFile = STATUS_FILE, ...options} = {}) {
+/** One collection run with its outcome saved for Studio to show. `tiktok` is {base, getToken, scope} or omitted. */
+async function runOnce({graphBase, tiktok, statusFile = STATUS_FILE, ...options} = {}) {
   const startedAt = new Date().toISOString();
   let result;
   try {
@@ -165,10 +324,21 @@ async function runOnce({graphBase, statusFile = STATUS_FILE, ...options} = {}) {
     result = {collected: 0, checked: 0, errors: [], error: err.message};
   }
   const status = {instagram: {...result, ranAt: startedAt}};
+  if (tiktok) {
+    let tk;
+    try {
+      const api = tiktokApi(tiktok.base, await tiktok.getToken());
+      tk = await collectTikTok({dir: options.dir, now: options.now, api, scope: tiktok.scope});
+      if (!tk.error) tk.account = await tiktokAccount(api, tiktok.scope).catch(() => null);
+    } catch (err) {
+      tk = {collected: 0, errors: [], error: err.message};
+    }
+    status.tiktok = {...tk, ranAt: startedAt};
+  }
   try { writeJson(statusFile, status); } catch { /* status is informative only */ }
   return status;
 }
 
 const readStatus = (statusFile = STATUS_FILE) => readJson(statusFile) || {};
 
-module.exports = {WINDOWS, METRICS, instagramPosts, dueWindows, fetchInsights, toSnapshot, collectInstagram, runOnce, readStatus, PermissionError};
+module.exports = {WINDOWS, METRICS, captionScore, tiktokDrafts, matchTikTok, collectTikTok, instagramPosts, dueWindows, fetchInsights, toSnapshot, collectInstagram, runOnce, readStatus, PermissionError};

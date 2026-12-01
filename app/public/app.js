@@ -1121,6 +1121,10 @@ if (publishTtBtn) {
     const data = await res.json().catch(() => ({}));
     if (data.configured && !data.connected) {
       connectTiktokBtn.hidden = false;
+    } else if (data.connected && data.missingScopes?.length) {
+      connectTiktokBtn.hidden = false;
+      connectTiktokBtn.textContent = 'Reconnect TikTok';
+      connectTiktokBtn.title = `Reconnect to grant: ${data.missingScopes.join(', ')}`;
     } else if (data.connected) {
       connectTiktokBtn.hidden = false;
       connectTiktokBtn.textContent = 'TikTok ✓';
@@ -1449,8 +1453,18 @@ function renderPerformanceStatus(data) {
   else if (!ig?.ranAt) text = 'Instagram stats will be checked within a few minutes of Studio starting, then hourly.';
   else if (ig.error) text = `Instagram stats not collected: ${ig.error}`;
   else text = `Instagram checked ${formatTime(ig.ranAt)}: ${ig.collected} new checkpoint${ig.collected === 1 ? '' : 's'}${ig.errors?.length ? `, ${ig.errors.length} post${ig.errors.length === 1 ? '' : 's'} failed` : ''}.`;
+  const tk = data?.tiktok;
+  if (tk?.ranAt) {
+    if (tk.error) text += ` TikTok stats not collected: ${tk.error}`;
+    else {
+      text += ` TikTok: ${tk.collected} new checkpoint${tk.collected === 1 ? '' : 's'}, ${tk.matched} video${tk.matched === 1 ? '' : 's'} matched to stories`;
+      if (tk.unmatched) text += `, ${tk.unmatched} not matched (their captions don't name a story)`;
+      if (tk.account) text += `. ${formatMetricCount(tk.account.followers)} followers, ${formatMetricCount(tk.account.likes)} likes`;
+      text += '.';
+    }
+  }
   performanceAutoStatusEl.textContent = text;
-  performanceAutoStatusEl.classList.toggle('is-error', Boolean(ig?.error));
+  performanceAutoStatusEl.classList.toggle('is-error', Boolean(ig?.error || tk?.error));
 }
 
 async function loadPerformanceStatus() {
@@ -1462,7 +1476,7 @@ async function loadPerformanceStatus() {
 
 performanceRefreshBtn?.addEventListener('click', async () => {
   performanceRefreshBtn.disabled = true;
-  performanceAutoStatusEl.textContent = 'Checking Instagram…';
+  performanceAutoStatusEl.textContent = 'Checking Instagram and TikTok…';
   try {
     const res = await fetch('/api/performance/refresh', { method: 'POST' });
     renderPerformanceStatus(await res.json());

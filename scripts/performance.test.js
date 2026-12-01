@@ -108,3 +108,78 @@ test('one failing post does not stop the others, and the run is recorded', async
     global.fetch = original;
   }
 });
+
+// ---------------------------------------------------------------- TikTok
+const {captionScore, matchTikTok, collectTikTok} = require('./performance');
+
+function tiktokSetup() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'perf-tt-'));
+  const write = (file, data) => fs.writeFileSync(path.join(dir, file), JSON.stringify(data));
+  write('recKamal.meta.json', {title: 'The Kamal Celestial Navigation Card and Knotted String'});
+  write('recKamal.video.json', {publishes: {tiktok: {status: 'posted', at: ago(40)}}});
+  write('recMinard.meta.json', {title: "Charles Joseph Minard's Figurative Map of the Russian Campaign", tiktokPublished: true, tiktokPublishedAt: ago(220),
+    performanceSnapshots: [{platform: 'tiktok', window: '7d', reach: 9, hookStyle: 'contrast', notes: 'by hand'}]});
+  write('recDraft.meta.json', {title: 'Never sent'});
+  return {dir, read: (id) => JSON.parse(fs.readFileSync(path.join(dir, `${id}.meta.json`), 'utf8'))};
+}
+const secs = (hoursAgo) => Math.floor((NOW - hoursAgo * HOUR) / 1000);
+const VIDEOS = [
+  {id: 'v1', create_time: secs(30), video_description: 'The kamal: Arab navigators measured latitude with a card and a knotted string. #history', view_count: 812, like_count: 40, comment_count: 5, share_count: 9, share_url: 'https://tiktok.com/v1'},
+  {id: 'v2', create_time: secs(200), title: '', video_description: "Minard's figurative map of Napoleon's Russian campaign, 1869", view_count: 120, like_count: 4, comment_count: 0, share_count: 1},
+  {id: 'v3', create_time: secs(5), video_description: 'Something else entirely', view_count: 3},
+];
+
+test('matches TikTok videos to stories by caption and timing', () => {
+  assert.ok(captionScore('The Kamal Celestial Navigation Card', 'kamal celestial navigation card explained') === 1);
+  assert.ok(captionScore('The Kamal Celestial Navigation Card', 'a video about cards') < 0.6);
+  const drafts = [
+    {storyId: 'a', title: 'Kamal celestial navigation card', sentAt: NOW - 40 * HOUR},
+    {storyId: 'b', title: 'Kamal celestial navigation card', sentAt: NOW - 2 * HOUR},
+  ];
+  const pairs = matchTikTok(drafts, [{id: 'x', create_time: secs(30), video_description: 'Kamal celestial navigation card'}]);
+  assert.deepStrictEqual(pairs.map((p) => p.draft.storyId), ['a'], 'a video posted before its draft was sent cannot be that draft');
+  const byCaption = matchTikTok([{storyId: 'c', title: 'Something unrelated entirely', caption: 'In 1092 Kaifeng, Su Song built a water-driven clock tower with an escapement.', sentAt: 0}],
+    [{id: 'y', create_time: secs(1), video_description: 'In 1092 Kaifeng, Su Song built a water-driven clock tower with an escapement. #history'}]);
+  assert.deepStrictEqual(byCaption.map((p) => p.video.id), ['y'], 'our own pasted caption is a sure match');
+  const remembered = matchTikTok([{storyId: 'a', title: 'zzz', sentAt: 0, videoId: 'x'}], [{id: 'x', create_time: 1, video_description: 'unrelated'}]);
+  assert.deepStrictEqual([remembered.length, remembered[0].remembered], [1, true]);
+});
+
+test('collects TikTok checkpoints and remembers each match', async () => {
+  const {dir, read} = tiktokSetup();
+  const calls = [];
+  const api = async (endpoint, body) => {
+    calls.push([endpoint, body]);
+    if (!body.cursor) return {status: 200, body: {data: {videos: VIDEOS.slice(0, 2), cursor: 2, has_more: true}, error: {code: 'ok'}}};
+    return {status: 200, body: {data: {videos: VIDEOS.slice(2), cursor: 3, has_more: false}, error: {code: 'ok'}}};
+  };
+  const result = await collectTikTok({dir, now: NOW, api, scope: 'user.info.basic,video.list'});
+  assert.deepStrictEqual([result.collected, result.matched, result.unmatched, result.error], [2, 2, 1, undefined]);
+  assert.strictEqual(calls.length, 2, 'follows the cursor');
+  assert.match(calls[0][0], /^\/video\/list\/\?fields=.*view_count/);
+
+  const kamal = read('recKamal');
+  assert.strictEqual(kamal.tiktokVideoId, 'v1');
+  assert.deepStrictEqual({...kamal.performanceSnapshots[0], capturedAt: 0, updatedAt: 0}, {
+    platform: 'tiktok', window: '24h', source: 'auto', format: 'video', mediaId: 'v1', reach: 812, views: 812, likes: 40, comments: 5, shares: 9,
+    saves: null, follows: null, profileVisits: null, avgWatchSeconds: null, ageHours: 30, hookStyle: null, notes: '', capturedAt: 0, updatedAt: 0,
+  });
+  const minard = read('recMinard');
+  assert.deepStrictEqual([minard.tiktokVideoId, minard.performanceSnapshots.length, minard.performanceSnapshots[0].reach, minard.performanceSnapshots[0].hookStyle, minard.performanceSnapshots[0].notes, minard.performanceSnapshots[0].format],
+    ['v2', 1, 120, 'contrast', 'by hand', 'carousel']);
+  assert.strictEqual(read('recDraft').tiktokVideoId, undefined);
+
+  // Run again: nothing new is due, and the matches are remembered.
+  const again = await collectTikTok({dir, now: NOW + HOUR, api, scope: 'video.list'});
+  assert.deepStrictEqual([again.collected, again.matched], [0, 2]);
+});
+
+test('TikTok without the stats permission explains what to do', async () => {
+  const {dir} = tiktokSetup();
+  let called = false;
+  const api = async () => { called = true; return {status: 200, body: {}}; };
+  assert.match((await collectTikTok({dir, now: NOW, api, scope: 'user.info.basic,video.upload,video.publish'})).error, /video\.list.*TIKTOK_SCOPES.*reconnect/);
+  assert.strictEqual(called, false, 'no request is made');
+  const refused = async () => ({status: 401, body: {error: {code: 'scope_not_authorized', message: 'The user did not authorize the scope'}}});
+  assert.match((await collectTikTok({dir, now: NOW, api: refused, scope: 'video.list'})).error, /video\.list/);
+});

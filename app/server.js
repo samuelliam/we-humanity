@@ -23,7 +23,7 @@ const {
   publishStoryToInstagram,
   GRAPH_API_BASE,
 } = require('../scripts/instagram-publisher');
-const { getTikTokAuthUrl, exchangeTikTokCode, readTikTokToken, publishStoryToTikTok } = require('../scripts/tiktok-publisher');
+const { getTikTokAuthUrl, exchangeTikTokCode, readTikTokToken, publishStoryToTikTok, getValidTikTokAccessToken, TIKTOK_API_BASE } = require('../scripts/tiktok-publisher');
 
 const videoState = require('../scripts/video/state');
 const { carouselApproval, storyReady, readMeta: readVideoMeta, sourceHash: videoSourceHash } = require('../scripts/video/brief');
@@ -37,7 +37,9 @@ let performanceRun = null;
 function collectPerformance() {
   if (!performanceRun) {
     loadDotEnv();
-    performanceRun = performance.runOnce({ graphBase: GRAPH_API_BASE })
+    const tiktokToken = readTikTokToken();
+    const tiktok = tiktokToken?.access_token ? { base: TIKTOK_API_BASE, getToken: getValidTikTokAccessToken, scope: tiktokToken.scope || '' } : undefined;
+    performanceRun = performance.runOnce({ graphBase: GRAPH_API_BASE, tiktok })
       .catch((err) => ({ instagram: { error: err.message } }))
       .finally(() => { performanceRun = null; });
   }
@@ -1820,9 +1822,13 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && pathname === '/api/tiktok/status') {
     loadDotEnv();
     const tok = readTikTokToken();
+    // Permissions .env asks for that the saved token was not granted: reconnecting adds them.
+    const granted = String(tok?.scope || '').split(/[,\s]+/);
+    const wanted = String(process.env.TIKTOK_SCOPES || '').split(/[,\s]+/).filter(Boolean);
     return sendJson(res, 200, {
       configured: Boolean(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET),
       connected: Boolean(tok && tok.access_token),
+      missingScopes: tok?.access_token ? wanted.filter((s) => !granted.includes(s)) : [],
     });
   }
 
