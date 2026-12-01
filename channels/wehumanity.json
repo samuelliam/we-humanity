@@ -1,0 +1,77 @@
+{
+  "id": "wehumanity",
+  "name": "WE, HUMANITY",
+  "handle": "by.wehumanity",
+  "description": "a series about human creativity, discovery, craftsmanship, and design across both physical artifacts and digital/information systems",
+  "pillars": [
+    "Form and function"
+  ],
+  "subThemes": [
+    {
+      "name": "Physical Craft & Vessels",
+      "examples": "tools, watercraft, everyday/industrial design classics"
+    },
+    {
+      "name": "Architecture & Infrastructure",
+      "examples": "water systems, bridges, passive cooling, survival structures"
+    },
+    {
+      "name": "Scientific Instruments & Mapping",
+      "examples": "chronometers, star charts, navigation tools"
+    },
+    {
+      "name": "Digital Interfaces & Information Design",
+      "examples": "iconic graphical interfaces, typography, wayfinding maps, or early computing hardware/UI breakthroughs"
+    }
+  ],
+  "eras": [
+    {
+      "value": "Ancient (before 500 CE)",
+      "label": "Ancient (before 500 CE)"
+    },
+    {
+      "value": "Medieval and early modern (500 to 1750)",
+      "label": "Medieval & early modern (500–1750)"
+    },
+    {
+      "value": "Industrial age (1750 to 1900)",
+      "label": "Industrial age (1750–1900)"
+    },
+    {
+      "value": "20th century (1900 to 1999)",
+      "label": "20th century (1900–1999)"
+    },
+    {
+      "value": "Contemporary (2000 to today)",
+      "label": "Contemporary (2000–today)"
+    }
+  ],
+  "outro": "Follow We, Humanity for more stories like this.",
+  "prompt": {
+    "editorIntro": "You are the editor of WE, HUMANITY, an independent collection of stories about human creativity, discovery, craftsmanship and design across both physical artifacts and digital/information systems.",
+    "plannerIntro": "You are planning slides for WE, HUMANITY, a series about human creativity, design and craftsmanship across physical artifacts and information design.",
+    "voice": "Voice: vivid, specific, human-centered, reverent but never stuffy—use plain, concrete everyday words (e.g. \"twisting\", \"wave force\", \"flexible joints\", \"pixel grid\") instead of academic jargon (\"torsion\", \"kinetic energy\", \"decoupled structure\").",
+    "narrativeArc": "NARRATIVE ARC: Start with the hard real-world or cognitive constraint, break down the exact physical mechanism or interface decision that solved it, and close with the timeless design takeaway that still shapes how we build today.",
+    "rememberFocus": "the timeless design principle that still shapes how we build today",
+    "sourcing": "Choose subjects that are well-documented in museum or computing archives and likely to have freely licensed photographs or specimens on Wikimedia Commons or Openverse.",
+    "rotationExample": " (e.g., if recent stories were physical craft/ships/furniture, pick Digital Interfaces & Information Design, Architecture & Infrastructure, or Scientific Instruments & Mapping)",
+    "briefFocus": "the hard constraint it solved, who made it, when, and the exact mechanism or interface decision that made it work",
+    "copyPointOfView": "Take a clear editorial point of view on WHY this design decision matters to builders today—never just dry Wikipedia facts.",
+    "lessonNoun": "design lesson",
+    "disciplineExamples": "design discipline (e.g. architecture history, industrial design, product design, UI design, craftsmanship)",
+    "creatorsOpinion": "(include one sharp opinion on why this matters to modern creators)",
+    "saveLine": "Save this for your next build",
+    "designIdentity": "one unmistakable \"Form and Function\" identity",
+    "ctaFallback": "Which design story next?",
+    "fallbackHashtags": "#WeHumanity #HistoryOfDesign #EngineeringHistory"
+  },
+  "schedule": "daily",
+  "accounts": {
+    "instagram": {
+      "source": "env"
+    },
+    "tiktok": {
+      "tokenFile": ".tiktok-token.json"
+    }
+  }
+}

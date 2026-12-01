@@ -10,6 +10,7 @@ const {
 } = require('../instagram-publisher');
 const {RENDERS_DIR} = require('./state');
 const {withoutTeaser} = require('./voice');
+const {getChannel, channelOf, DEFAULT_CHANNEL} = require('../channels');
 
 const EXT = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp'};
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
@@ -105,7 +106,13 @@ async function prepareBrief(storyId, {publicDir, previewDir}) {
       },
     });
   }
-  return {brief: {version: 1, storyId, title: clean(meta.title, 200), pillar: clean(meta.pillar, 60) || 'Form and function', slides}, sourceHash: sourceHash(meta)};
+  // The account the story belongs to: its name heads the video and its outro ends the narration.
+  const channel = getChannel(channelOf(meta)) || getChannel(DEFAULT_CHANNEL);
+  const brand = channel ? {
+    name: clean(channel.name, 60), handle: clean(channel.handle, 60), outro: clean(channel.outro, 200),
+    ...(channel.voice ? {voice: clean(channel.voice, 60)} : {}), ...(channel.voiceStyle ? {voiceStyle: clean(channel.voiceStyle, 400)} : {}),
+  } : undefined;
+  return {brief: {version: 1, storyId, title: clean(meta.title, 200), pillar: clean(meta.pillar, 60) || 'Form and function', ...(brand ? {brand} : {}), slides}, sourceHash: sourceHash(meta)};
 }
 
 module.exports = {prepareBrief, carouselApproval, sourceHash, sameSource, storyReady, storyCopy, readMeta, creditShort, copyText, sha256};

@@ -93,6 +93,9 @@ async function runJob(storyId, jobId, deps = {}) {
     update({stage: 'Recording the narration'});
     const voice = await speak(brief.slides, {
       publicDir,
+      outro: brief.brand?.outro,
+      voice: brief.brand?.voice,
+      style: brief.brand?.voiceStyle,
       onClip: (n) => update({stage: `Recording the narration (${n} new clip${n === 1 ? '' : 's'})`}),
       onWait: (s) => update({stage: `Waiting ${s}s for Gemini's rate limit (narration)`}),
     });

@@ -23,17 +23,19 @@ const MEDIA_BASE_URL = (process.env.TIKTOK_MEDIA_BASE_URL || 'https://bywehumani
 const POLL_ATTEMPTS = 30;
 
 const inFlightTikTok = new Set();
+const channels = require('./channels');
 
-function readTikTokToken() {
-  if (!fs.existsSync(TOKEN_PATH)) return null;
+/** A TikTok connection. Each account has its own token file; WE, HUMANITY's is .tiktok-token.json. */
+function readTikTokToken(file = TOKEN_PATH) {
+  if (!fs.existsSync(file)) return null;
   try {
-    return JSON.parse(fs.readFileSync(TOKEN_PATH, 'utf8'));
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch {
     return null;
   }
 }
 
-function saveTikTokToken(data) {
+function saveTikTokToken(data, file = TOKEN_PATH) {
   const saved = {
     access_token: data.access_token,
     refresh_token: data.refresh_token,
@@ -42,7 +44,7 @@ function saveTikTokToken(data) {
     expires_at: Date.now() + Math.max(60, Number(data.expires_in || 86400) - 120) * 1000,
     updated_at: new Date().toISOString(),
   };
-  fs.writeFileSync(TOKEN_PATH, JSON.stringify(saved, null, 2), 'utf8');
+  fs.writeFileSync(file, JSON.stringify(saved, null, 2), { encoding: 'utf8', mode: 0o600 });
   return saved;
 }
 
@@ -54,12 +56,16 @@ function generatePkcePair() {
   return { verifier, challenge };
 }
 
-function getTikTokAuthUrl(redirectUri, state) {
+const pendingTokenFile = new Map();
+
+/** Starts a sign-in; the token is saved to `tokenFile`, so each account keeps its own connection. */
+function getTikTokAuthUrl(redirectUri, state, { tokenFile = TOKEN_PATH } = {}) {
   loadDotEnv();
   const clientKey = process.env.TIKTOK_CLIENT_KEY || '';
   if (!clientKey) throw new Error('Missing TIKTOK_CLIENT_KEY in .env');
   const { verifier, challenge } = generatePkcePair();
   pendingPkce.set(state, verifier);
+  pendingTokenFile.set(state, tokenFile);
   const params = new URLSearchParams({
     client_key: clientKey,
     scope: process.env.TIKTOK_SCOPES || 'user.info.basic,video.upload,video.publish',
@@ -81,7 +87,8 @@ async function exchangeTikTokCode(code, redirectUri, state) {
   }
 
   const codeVerifier = state ? pendingPkce.get(state) : null;
-  if (state) pendingPkce.delete(state);
+  const tokenFile = (state && pendingTokenFile.get(state)) || TOKEN_PATH;
+  if (state) { pendingPkce.delete(state); pendingTokenFile.delete(state); }
 
   const formParams = {
     client_key: clientKey,
@@ -103,14 +110,14 @@ async function exchangeTikTokCode(code, redirectUri, state) {
   if (!res.ok || data.error || !data.access_token) {
     throw new Error(`TikTok OAuth failed: ${data.error_description || data.error || res.status}`);
   }
-  return saveTikTokToken(data);
+  return saveTikTokToken(data, tokenFile);
 }
 
-async function getValidTikTokAccessToken() {
+async function getValidTikTokAccessToken(file = TOKEN_PATH) {
   loadDotEnv();
-  const tok = readTikTokToken();
+  const tok = readTikTokToken(file);
   if (!tok || !tok.access_token) {
-    throw new Error('TikTok not connected. Click "Connect TikTok" in the Studio first.');
+    throw new Error('TikTok is not connected for this account. Click "Connect TikTok" in the Studio first.');
   }
   if (tok.expires_at && Date.now() < tok.expires_at) {
     return tok.access_token;
@@ -133,7 +140,7 @@ async function getValidTikTokAccessToken() {
   if (!res.ok || !data.access_token) {
     throw new Error(`TikTok token refresh failed: ${data.error_description || data.error || res.status}`);
   }
-  return saveTikTokToken(data).access_token;
+  return saveTikTokToken(data, file).access_token;
 }
 
 function getSlideFiles(storyId) {
@@ -217,7 +224,7 @@ async function publishStoryToTikTok(rawStoryId, options = {}) {
   let bucket = null;
   const uploadedPaths = [];
   try {
-    accessToken = await getValidTikTokAccessToken();
+    accessToken = await getValidTikTokAccessToken(channels.credentials(channels.channelOf(meta)).tiktokTokenFile);
     const slides = getSlideFiles(storyId);
     if (slides.length < 2) {
       throw new Error(`TikTok carousels require at least 2 slides (found ${slides.length}).`);

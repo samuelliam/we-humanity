@@ -6,6 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const {channelOf} = require('./channels');
 
 const ROOT = path.join(__dirname, '..');
 const RENDERS_DIR = path.join(ROOT, 'renders');
@@ -38,9 +39,10 @@ function instagramPosts(dir = RENDERS_DIR) {
     const storyId = file.slice(0, -'.meta.json'.length);
     const meta = readJson(path.join(dir, file)) || {};
     const reel = readJson(path.join(dir, `${storyId}.video.json`))?.publishes?.instagram;
-    if (reel?.status === 'posted' && reel.id && Date.parse(reel.at)) posts.push({storyId, format: 'reel', mediaId: String(reel.id), postedAt: reel.at});
+    const channel = channelOf(meta);
+    if (reel?.status === 'posted' && reel.id && Date.parse(reel.at)) posts.push({storyId, channel, format: 'reel', mediaId: String(reel.id), postedAt: reel.at});
     else if (meta.instagramPublished && meta.instagramMediaId && Date.parse(meta.instagramPublishedAt)) {
-      posts.push({storyId, format: 'carousel', mediaId: String(meta.instagramMediaId), postedAt: meta.instagramPublishedAt});
+      posts.push({storyId, channel, format: 'carousel', mediaId: String(meta.instagramMediaId), postedAt: meta.instagramPublishedAt});
     }
   }
   return posts;
@@ -116,10 +118,10 @@ function toSnapshot(raw, {post, window, now, previous}) {
  * Takes every due checkpoint. Returns {collected, skipped, error}. Stops at the first permission
  * problem, since every later request would fail the same way.
  */
-async function collectInstagram({dir = RENDERS_DIR, now = Date.now(), token = process.env.IG_ACCESS_TOKEN, fetchJson, posts} = {}) {
+async function collectInstagram({dir = RENDERS_DIR, now = Date.now(), token = process.env.IG_ACCESS_TOKEN, fetchJson, posts, channel} = {}) {
   const result = {collected: 0, checked: 0, errors: []};
   if (!token) return {...result, error: 'IG_ACCESS_TOKEN is not set in .env.'};
-  for (const post of posts || instagramPosts(dir)) {
+  for (const post of (posts || instagramPosts(dir)).filter((p) => !channel || p.channel === channel)) {
     const metaFile = path.join(dir, `${post.storyId}.meta.json`);
     const due = dueWindows(post, (readJson(metaFile) || {}).performanceSnapshots || [], now);
     if (!due.length) continue;
@@ -187,7 +189,7 @@ function tiktokDrafts(dir = RENDERS_DIR) {
     const sentAt = [video?.status === 'posted' ? video.at : null, meta.tiktokPublished ? meta.tiktokPublishedAt : null]
       .map((t) => Date.parse(t)).filter(Number.isFinite);
     if (!sentAt.length && !meta.tiktokVideoId) continue;
-    drafts.push({storyId, title: meta.title || '', caption: meta.instagramCaption || '', sentAt: sentAt.length ? Math.min(...sentAt) : 0, videoId: meta.tiktokVideoId || null, format: video?.status === 'posted' ? 'video' : 'carousel'});
+    drafts.push({storyId, channel: channelOf(meta), title: meta.title || '', caption: meta.instagramCaption || '', sentAt: sentAt.length ? Math.min(...sentAt) : 0, videoId: meta.tiktokVideoId || null, format: video?.status === 'posted' ? 'video' : 'carousel'});
   }
   return drafts;
 }
@@ -239,7 +241,7 @@ async function listTikTokVideos(api, limit = 200) {
 
 const tiktokSetupMessage = () => 'TikTok stats need the video.list permission (and user.info.stats for follower counts). Enable them for the app in the TikTok developer portal, add them to TIKTOK_SCOPES in .env, then reconnect TikTok in Studio.';
 
-async function collectTikTok({dir = RENDERS_DIR, now = Date.now(), api, scope = ''} = {}) {
+async function collectTikTok({dir = RENDERS_DIR, now = Date.now(), api, scope = '', channel} = {}) {
   const result = {collected: 0, matched: 0, unmatched: 0, errors: []};
   const granted = String(scope).split(/[,\s]+/);
   if (!TIKTOK_SCOPES_NEEDED.every((s) => granted.includes(s))) return {...result, error: tiktokSetupMessage()};
@@ -249,7 +251,8 @@ async function collectTikTok({dir = RENDERS_DIR, now = Date.now(), api, scope = 
   } catch (err) {
     return {...result, error: err.message};
   }
-  const pairs = matchTikTok(tiktokDrafts(dir), videos);
+  // Only this account's stories: its TikTok videos can belong to no one else.
+  const pairs = matchTikTok(tiktokDrafts(dir).filter((d) => !channel || d.channel === channel), videos);
   result.matched = pairs.length;
   result.unmatched = videos.length - pairs.length;
   for (const {draft, video} of pairs) {
@@ -314,12 +317,12 @@ function graphFetchJson(base) {
   };
 }
 
-/** One collection run with its outcome saved for Studio to show. `tiktok` is {base, getToken, scope} or omitted. */
-async function runOnce({graphBase, tiktok, statusFile = STATUS_FILE, ...options} = {}) {
+/** One account's collection: its Instagram (with its token) and, if connected, its TikTok ({base, getToken, scope}). */
+async function runAccount({graphBase, channel, token, tiktok, dir, now}) {
   const startedAt = new Date().toISOString();
   let result;
   try {
-    result = await collectInstagram({fetchJson: graphFetchJson(graphBase), ...options});
+    result = await collectInstagram({fetchJson: graphFetchJson(graphBase), token, channel, dir, now});
   } catch (err) {
     result = {collected: 0, checked: 0, errors: [], error: err.message};
   }
@@ -328,12 +331,25 @@ async function runOnce({graphBase, tiktok, statusFile = STATUS_FILE, ...options}
     let tk;
     try {
       const api = tiktokApi(tiktok.base, await tiktok.getToken());
-      tk = await collectTikTok({dir: options.dir, now: options.now, api, scope: tiktok.scope});
+      tk = await collectTikTok({dir, now, api, scope: tiktok.scope, channel});
       if (!tk.error) tk.account = await tiktokAccount(api, tiktok.scope).catch(() => null);
     } catch (err) {
       tk = {collected: 0, errors: [], error: err.message};
     }
     status.tiktok = {...tk, ranAt: startedAt};
+  }
+  return status;
+}
+
+/**
+ * One collection run for every account, saved for Studio to show: {channels: {<id>: {instagram, tiktok}}}.
+ * `accounts` is [{channel, token, tiktok}]; without it, one run with the given token (WE, HUMANITY).
+ */
+async function runOnce({graphBase, accounts, statusFile = STATUS_FILE, dir, now, token, tiktok} = {}) {
+  const list = accounts || [{channel: undefined, token: token ?? process.env.IG_ACCESS_TOKEN, tiktok}];
+  const status = {channels: {}};
+  for (const account of list) {
+    status.channels[account.channel || 'all'] = await runAccount({graphBase, dir, now, ...account});
   }
   try { writeJson(statusFile, status); } catch { /* status is informative only */ }
   return status;

@@ -8,6 +8,7 @@ const path = require('path');
 const ig = require('./instagram-publisher');
 const tiktok = require('./tiktok-publisher');
 const {readMeta, sameSource, sha256} = require('./video/brief');
+const channels = require('./channels');
 const {currentState, readState, writeState, videoPath} = require('./video/state');
 
 const inFlight = new Set();
@@ -52,9 +53,9 @@ function caption(storyId) {
 }
 
 async function postReel({storyId, state, data, mark}) {
-  const token = process.env.IG_ACCESS_TOKEN || '';
-  if (!token) throw new Error('Missing IG_ACCESS_TOKEN in environment or .env');
-  const user = encodeURIComponent(process.env.IG_USER_ID || ig.DEFAULT_IG_USER_ID);
+  const instagram = ig.instagramAccount(readMeta(storyId));
+  const token = instagram.token;
+  const user = encodeURIComponent(instagram.userId);
   const account = ig.loadServiceAccount();
   const bucket = process.env.FIREBASE_STORAGE_BUCKET || `${account.project_id}.firebasestorage.app`;
   const googleToken = await ig.getGoogleAccessToken(account);
@@ -82,9 +83,9 @@ async function postReel({storyId, state, data, mark}) {
   }
 }
 
-async function postTikTokDraft({data, mark}) {
+async function postTikTokDraft({storyId, data, mark}) {
   if (data.length > 64 * 1024 * 1024) throw new Error('The video is larger than TikTok accepts in one upload (64 MB).');
-  const token = await tiktok.getValidTikTokAccessToken();
+  const token = await tiktok.getValidTikTokAccessToken(channels.credentials(channels.channelOf(readMeta(storyId))).tiktokTokenFile);
   // The inbox endpoint only creates a draft; it cannot post publicly, whatever TIKTOK_POST_MODE is.
   const res = await ig.netFetch(`${tiktok.TIKTOK_API_BASE}/post/publish/inbox/video/init/`, {
     method: 'POST',

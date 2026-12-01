@@ -51,7 +51,7 @@
             "value": "tblcmvhYzCFMnUYj6",
             "mode": "id"
           },
-          "filterByFormula": "{Status}='queued'",
+          "filterByFormula": "={{ \"AND({Status}='queued', \" + ($json.channel === 'wehumanity' ? \"OR({Channel}='', {Channel}='wehumanity')\" : \"{Channel}='\" + $json.channel + \"'\") + \")\" }}",
           "returnAll": false,
           "limit": 1,
           "options": {},
@@ -84,7 +84,7 @@
       },
       {
         "parameters": {
-          "jsCode": "const s = $json;\nconst system = 'You are the editor of WE, HUMANITY, an independent collection of stories about human creativity, discovery, craftsmanship and design across both physical artifacts and digital/information systems. Voice: vivid, specific, human-centered, reverent but never stuffy—use plain, concrete everyday words (e.g. \"twisting\", \"wave force\", \"flexible joints\", \"pixel grid\") instead of academic jargon (\"torsion\", \"kinetic energy\", \"decoupled structure\"). NARRATIVE ARC: Start with the hard real-world or cognitive constraint, break down the exact physical mechanism or interface decision that solved it, and close with the timeless design takeaway that still shapes how we build today. STRICT ACCURACY RULES: (1) Only state facts supported by documented historical, museum, or archive sources—NEVER invent dramatic scenarios (e.g. \"a single calculation error could throw a city into disarray\"). (2) Always include the essential spine facts: the historical date/century/release year, the maker/designer/team (when known), and the geographic location, museum, archive, or institution holding or originating the work (plus discovery year when archaeological). (3) For any specific figure (draft, dates, dimensions, distances, resolution, fragment counts), explicitly name the specific ship, artifact, interface, or structure it applies to. (4) Distinguish surviving physical/archival evidence from scholarly reconstruction: use hedges like \"researchers believe\", \"likely\", or \"no comparable devices are known for about a thousand years\" instead of absolute claims. (5) Use precise terminology where appropriate (e.g. \"X-ray CT scans\" rather than \"deep X-ray scans\") and credit the research team or decade when citing modern analysis. (6) Keep technical details strictly consistent across all sections. Write four depths: glance (1-2 punchy sentences capturing the hook, hard constraint, year/location, and stakes), explore (2 short paragraphs on the environment, the hard constraint, and why conventional approaches failed), deep_dive (2-3 short paragraphs on the maker, the exact mechanism or interface decision, and how it was tested or verified), remember (1-2 sentences on the timeless design principle that still shapes how we build today, properly hedged). List sources as URLs or citations. Set flags for any of: dates or numbers, quotes or motives attributed to a person, disputed attribution, living people. Return JSON only with keys: glance, explore, deep_dive, remember, sources (array of strings), flags (array of strings).';\nconst user = 'Story: ' + s.Title + '\\nPillar: ' + s.Pillar + '\\nBrief: ' + s.Brief;\nreturn [{json:{id: s.id, Title: s.Title, Pillar: s.Pillar, Brief: s.Brief, prompt: system + '\\n\\n' + user}}];"
+          "jsCode": "const s = $json;\n// The account this story is for. Its wording comes from the account's profile in Studio.\nconst CHANNEL_ID = String(s.Channel || 'wehumanity');\nconst CH = await (this || globalThis).helpers.httpRequest({ url: 'http://127.0.0.1:5695/api/channels/' + encodeURIComponent(CHANNEL_ID) + '/prompt', json: true, timeout: 15000 })\n  .catch((e) => { throw new Error('Could not load the account \"' + CHANNEL_ID + '\" from Studio. Is Studio running? ' + e.message); });\nconst fill = (x) => String(x).replace(/⟦(\\w+)⟧/g, (m, k) => (Object.prototype.hasOwnProperty.call(CH.text, k) ? CH.text[k] : m));\nconst system = '⟦editorIntro⟧ ⟦voice⟧ ⟦narrativeArc⟧ STRICT ACCURACY RULES: (1) Only state facts supported by documented historical, museum, or archive sources—NEVER invent dramatic scenarios (e.g. \"a single calculation error could throw a city into disarray\"). (2) Always include the essential spine facts: the historical date/century/release year, the maker/designer/team (when known), and the geographic location, museum, archive, or institution holding or originating the work (plus discovery year when archaeological). (3) For any specific figure (draft, dates, dimensions, distances, resolution, fragment counts), explicitly name the specific ship, artifact, interface, or structure it applies to. (4) Distinguish surviving physical/archival evidence from scholarly reconstruction: use hedges like \"researchers believe\", \"likely\", or \"no comparable devices are known for about a thousand years\" instead of absolute claims. (5) Use precise terminology where appropriate (e.g. \"X-ray CT scans\" rather than \"deep X-ray scans\") and credit the research team or decade when citing modern analysis. (6) Keep technical details strictly consistent across all sections. Write four depths: glance (1-2 punchy sentences capturing the hook, hard constraint, year/location, and stakes), explore (2 short paragraphs on the environment, the hard constraint, and why conventional approaches failed), deep_dive (2-3 short paragraphs on the maker, the exact mechanism or interface decision, and how it was tested or verified), remember (1-2 sentences on ⟦rememberFocus⟧, properly hedged). List sources as URLs or citations. Set flags for any of: dates or numbers, quotes or motives attributed to a person, disputed attribution, living people. Return JSON only with keys: glance, explore, deep_dive, remember, sources (array of strings), flags (array of strings).';\nconst user = 'Story: ' + s.Title + '\\nPillar: ' + s.Pillar + '\\nBrief: ' + s.Brief;\nreturn [{json:{id: s.id, Title: s.Title, Pillar: s.Pillar, Brief: s.Brief, prompt: fill(system) + '\\n\\n' + user}}];"
         },
         "name": "Build Prompt",
         "type": "n8n-nodes-base.code",
@@ -172,7 +172,8 @@
               "Remember": "={{ $json.remember }}",
               "Sources": "={{ $json.sources }}",
               "Flags": "={{ $json.flags }}",
-              "Backlog": "={{ [$json.backlogId] }}"
+              "Backlog": "={{ [$json.backlogId] }}",
+              "Channel": "={{ $('Prepare Story Input').first().json.Channel || '' }}"
             },
             "matchingColumns": [],
             "schema": [
@@ -264,6 +265,15 @@
                 "defaultMatch": false,
                 "display": true,
                 "type": "array",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Channel",
+                "displayName": "Channel",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
                 "canBeUsedToMatch": true
               }
             ],
@@ -654,6 +664,19 @@
             "name": "Airtable Personal Access Token account"
           }
         }
+      },
+      {
+        "parameters": {
+          "jsCode": "// Which account this run is for: the one picked in Studio, or the daily rotation (Studio decides).\nconst r = await (this || globalThis).helpers.httpRequest({ url: 'http://127.0.0.1:5695/api/pipeline/channel', json: true, timeout: 15000 })\n  .catch((e) => { throw new Error('Could not ask Studio which account this run is for. Is Studio running? ' + e.message); });\nreturn [{ json: { channel: String(r.channel || 'wehumanity') } }];"
+        },
+        "id": "e1e35b1c-5854-41ac-ae2a-bf042d4e29c0",
+        "name": "Resolve Run Channel",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          -368,
+          256
+        ]
       }
     ],
     "connections": {
@@ -661,7 +684,7 @@
         "main": [
           [
             {
-              "node": "Search Backlog",
+              "node": "Resolve Run Channel",
               "type": "main",
               "index": 0
             }
@@ -829,7 +852,7 @@
         "main": [
           [
             {
-              "node": "Search Backlog",
+              "node": "Resolve Run Channel",
               "type": "main",
               "index": 0
             }
@@ -870,6 +893,17 @@
           [
             {
               "node": "Trigger WF3c Image Research",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Resolve Run Channel": {
+        "main": [
+          [
+            {
+              "node": "Search Backlog",
               "type": "main",
               "index": 0
             }

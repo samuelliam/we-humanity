@@ -25,11 +25,11 @@ const settings = () => ({
   model: process.env.VIDEO_TTS_MODEL || 'gemini-3.8-flash-tts',
 });
 const cacheDir = () => path.join(RENDERS_DIR, '.voice-cache');
-/** Spoken at the end of the last slide; VIDEO_OUTRO overrides it, VIDEO_OUTRO=off leaves it out. */
+/** Spoken at the end of the last slide: the account's own outro; VIDEO_OUTRO overrides it, VIDEO_OUTRO=off leaves it out. */
 const DEFAULT_OUTRO = 'Follow We, Humanity for more stories like this.';
-const outroText = () => {
+const outroText = (channelOutro) => {
   const value = process.env.VIDEO_OUTRO;
-  if (value === undefined || value.trim() === '') return DEFAULT_OUTRO;
+  if (value === undefined || value.trim() === '') return typeof channelOutro === 'string' ? channelOutro.trim() : DEFAULT_OUTRO;
   return /^(off|none|false|0)$/i.test(value.trim()) ? '' : value.trim();
 };
 
@@ -135,13 +135,13 @@ function toWav(buffer, mime) {
   return Buffer.concat([header, buffer]);
 }
 
-async function speak({key, model, voiceId, text, onWait}) {
+async function speak({key, model, voiceId, text, style = STYLE, onWait}) {
   const reply = await call(`${API}/interactions`, {
     method: 'POST',
     headers: {'x-goog-api-key': key, 'Content-Type': 'application/json'},
     body: JSON.stringify({
       model,
-      input: [{type: 'user_input', content: [{type: 'text', text, annotations: [{type: 'speech_metadata', style: STYLE}]}]}],
+      input: [{type: 'user_input', content: [{type: 'text', text, annotations: [{type: 'speech_metadata', style}]}]}],
       response_format: {type: 'audio'},
       generation_config: {speech_config: [{voice: voiceId}]},
     }),
@@ -183,8 +183,8 @@ function splitPoints(total, pauses, lengths) {
   return points;
 }
 
-async function makeClip({config, voiceId, text, cached, onWait}) {
-  const raw = await speak({...config, voiceId, text, onWait});
+async function makeClip({config, voiceId, text, style, cached, onWait}) {
+  const raw = await speak({...config, voiceId, text, style, onWait});
   const tmp = `${cached}.raw.wav`;
   fs.writeFileSync(tmp, raw);
   try {
@@ -201,8 +201,10 @@ async function makeClip({config, voiceId, text, cached, onWait}) {
  * narrator instead of restarting for every line. Returns one audio file per slide plus when each part
  * is spoken, found from the pauses in the take. Takes are cached by text, voice, model and style.
  */
-async function narrate(slides, {publicDir, onClip = () => undefined, onWait = () => undefined} = {}) {
-  const config = settings();
+async function narrate(slides, {publicDir, outro: channelOutro, voice: channelVoice, style: channelStyle, onClip = () => undefined, onWait = () => undefined} = {}) {
+  // Each account may have its own voice and delivery; without them, VIDEO_TTS_VOICE (default Rami) and STYLE.
+  const config = {...settings(), ...(channelVoice ? {voice: channelVoice} : {})};
+  const style = String(channelStyle || '').trim() || STYLE;
   if (!config.enabled) return null;
   if (!config.key) throw new Error('Narration needs GEMINI_API_KEY in .env (or set VIDEO_NARRATION=off for silent videos).');
   const voiceId = await resolveVoice(config);
@@ -213,14 +215,14 @@ async function narrate(slides, {publicDir, onClip = () => undefined, onWait = ()
   for (const slide of slides) {
     const cta = speakableCta(slide.cta);
     // The last slide ends by inviting viewers to follow, unless its spoken CTA already does.
-    const outro = slide.index === last && !/\bfollow\b/i.test(cta) ? outroText() : '';
+    const outro = slide.index === last && !/\bfollow\b/i.test(cta) ? outroText(channelOutro) : '';
     const parts = [['heading', spoken(slide.heading)], ['body', withoutTeaser(spoken(slide.body))], ['cta', cta], ['outro', outro]].filter(([, text]) => text);
     // A sentence end plus a pause tag gives the turn a natural beat without changing the words.
     const text = parts.map(([, t]) => (/[.!?]$/.test(t) ? t : `${t}.`)).join(' ');
-    const hash = crypto.createHash('sha256').update(JSON.stringify([2, text, voiceId, config.model, STYLE])).digest('hex').slice(0, 32);
+    const hash = crypto.createHash('sha256').update(JSON.stringify([2, text, voiceId, config.model, style])).digest('hex').slice(0, 32);
     const cached = path.join(cacheDir(), `${hash}.wav`);
     if (!fs.existsSync(cached)) {
-      await makeClip({config, voiceId, text, cached, onWait});
+      await makeClip({config, voiceId, text, style, cached, onWait});
       made += 1;
       onClip(made);
     }
@@ -241,4 +243,24 @@ async function narrate(slides, {publicDir, onClip = () => undefined, onWait = ()
   return {voice: config.voice, voiceId, model: config.model, newClips: made, slides: out};
 }
 
-module.exports = {DEFAULT_OUTRO, narrate, resolveVoice, findAudio, toWav, speakableCta, spoken, settings, retryAfter, timing, splitPoints, withoutTeaser, STYLE};
+/** Voices to choose from: Rami (the library narrator WE, HUMANITY uses) and Gemini's built-in voices, with Google's one-word character. */
+const VOICES = [['Rami', 'documentary narrator'], ['Zephyr', 'bright'], ['Puck', 'upbeat'], ['Charon', 'informative'], ['Kore', 'firm'], ['Fenrir', 'excitable'],
+  ['Leda', 'youthful'], ['Orus', 'firm'], ['Aoede', 'breezy'], ['Callirrhoe', 'easy-going'], ['Autonoe', 'bright'], ['Enceladus', 'breathy'], ['Iapetus', 'clear'],
+  ['Umbriel', 'easy-going'], ['Algieba', 'smooth'], ['Despina', 'smooth'], ['Erinome', 'clear'], ['Algenib', 'gravelly'], ['Rasalgethi', 'informative'],
+  ['Laomedeia', 'upbeat'], ['Achernar', 'soft'], ['Alnilam', 'firm'], ['Schedar', 'even'], ['Gacrux', 'mature'], ['Pulcherrima', 'forward'], ['Achird', 'friendly'],
+  ['Zubenelgenubi', 'casual'], ['Vindemiatrix', 'gentle'], ['Sadachbia', 'lively'], ['Sadaltager', 'knowledgeable'], ['Sulafat', 'warm']].map(([name, hint]) => ({name, hint}));
+
+/** A short sample in a voice and delivery, for choosing one in Studio. Cached like narration; returns the WAV file. */
+async function previewVoice({voice, style, text}) {
+  const config = {...settings(), ...(voice ? {voice} : {})};
+  if (!config.key) throw new Error('Voice previews need GEMINI_API_KEY in .env.');
+  const sample = spoken(text || 'A rogue Rust driver just unlocked locked Nvidia silicon. Here is how it works.').slice(0, 300);
+  const voiceId = await resolveVoice(config);
+  const use = String(style || '').trim() || STYLE;
+  fs.mkdirSync(cacheDir(), {recursive: true});
+  const cached = path.join(cacheDir(), `preview-${crypto.createHash('sha256').update(JSON.stringify([sample, voiceId, config.model, use])).digest('hex').slice(0, 24)}.wav`);
+  if (!fs.existsSync(cached)) await makeClip({config, voiceId, text: sample, style: use, cached});
+  return cached;
+}
+
+module.exports = {DEFAULT_OUTRO, VOICES, previewVoice, narrate, resolveVoice, findAudio, toWav, speakableCta, spoken, settings, retryAfter, timing, splitPoints, withoutTeaser, STYLE};

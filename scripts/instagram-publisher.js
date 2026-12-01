@@ -9,6 +9,19 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const RENDERS_DIR = path.join(ROOT_DIR, 'renders');
 const ASSETS_DIR = path.join(ROOT_DIR, 'assets');
 const DEFAULT_IG_USER_ID = '17841414022297284';
+
+/** The Instagram account a story posts to, from its channel. Throws when that channel has none. */
+function instagramAccount(meta) {
+  const channels = require('./channels');
+  const id = channels.channelOf(meta);
+  const { instagram } = channels.credentials(id);
+  if (id === channels.DEFAULT_CHANNEL) {
+    if (!instagram.token) throw new Error('Missing IG_ACCESS_TOKEN in environment or .env');
+    return { userId: instagram.userId || DEFAULT_IG_USER_ID, token: instagram.token };
+  }
+  if (!instagram.token || !instagram.userId) throw new Error(`The account "${id}" has no Instagram connection yet. Add it in Studio's account settings.`);
+  return instagram;
+}
 const GRAPH_API_BASE = 'https://graph.facebook.com/v21.0';
 
 const inFlightPublishes = new Set();
@@ -539,11 +552,10 @@ async function publishStoryToInstagram(rawStoryId, options = {}) {
 
   inFlightPublishes.add(storyId);
   try {
-    const igAccessToken = process.env.IG_ACCESS_TOKEN || '';
-    if (!igAccessToken) {
-      throw new Error('Missing IG_ACCESS_TOKEN in environment or .env');
-    }
-    const igUserId = process.env.IG_USER_ID || DEFAULT_IG_USER_ID;
+    // The story's own account; an added account never falls back to WE, HUMANITY's.
+    const account = instagramAccount(meta);
+    const igAccessToken = account.token;
+    const igUserId = account.userId;
 
     if (slides.length < 2) {
       throw new Error(`Instagram carousels require at least 2 rendered PNG/JPEG slides (found ${slides.length} for ${storyId}).`);
@@ -681,5 +693,6 @@ module.exports = {
   waitForContainerReady,
   publishStoryToInstagram,
   DEFAULT_IG_USER_ID,
+  instagramAccount,
   GRAPH_API_BASE,
 };

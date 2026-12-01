@@ -100,10 +100,10 @@ test('one failing post does not stop the others, and the run is recorded', async
     return {status: fail ? 500 : 200, json: async () => (fail ? {error: {code: 1, message: 'boom'}} : {data: [{name: 'reach', values: [{value: 10}]}]})};
   };
   try {
-    const status = await runOnce({graphBase: 'https://graph.example', statusFile, dir, now: NOW, token: 't'});
-    assert.strictEqual(status.instagram.collected, 1);
-    assert.match(status.instagram.errors.join(), /recReel: Instagram returned no stats/);
-    assert.ok(JSON.parse(fs.readFileSync(statusFile, 'utf8')).instagram.ranAt);
+    const status = await runOnce({graphBase: 'https://graph.example', statusFile, dir, now: NOW, accounts: [{channel: 'wehumanity', token: 't'}]});
+    assert.strictEqual(status.channels.wehumanity.instagram.collected, 1);
+    assert.match(status.channels.wehumanity.instagram.errors.join(), /recReel: Instagram returned no stats/);
+    assert.ok(JSON.parse(fs.readFileSync(statusFile, 'utf8')).channels.wehumanity.instagram.ranAt);
   } finally {
     global.fetch = original;
   }
@@ -182,4 +182,25 @@ test('TikTok without the stats permission explains what to do', async () => {
   assert.strictEqual(called, false, 'no request is made');
   const refused = async () => ({status: 401, body: {error: {code: 'scope_not_authorized', message: 'The user did not authorize the scope'}}});
   assert.match((await collectTikTok({dir, now: NOW, api: refused, scope: 'video.list'})).error, /video\.list/);
+});
+
+test("each account's stats use only its own stories", async () => {
+  const {dir, read} = setup();
+  const meta = read('recCar');
+  fs.writeFileSync(path.join(dir, 'recCar.meta.json'), JSON.stringify({...meta, channel: 'foodlore'}));
+  const seen = [];
+  const fetchJson = async (endpoint) => { seen.push(endpoint.split('/')[1]); return ok(['reach'], {reach: 5}); };
+  await collectInstagram({dir, now: NOW, token: 'wh', fetchJson, channel: 'wehumanity'});
+  assert.deepStrictEqual(seen, ['reel1'], "WE, HUMANITY's run never asks about another account's post");
+  seen.length = 0;
+  await collectInstagram({dir, now: NOW, token: 'fl', fetchJson, channel: 'foodlore'});
+  assert.deepStrictEqual(seen, ['car2']);
+  const {calls, fetchJson: tkFetch} = graph(() => ({}));
+  const tt = tiktokSetup();
+  fs.writeFileSync(path.join(tt.dir, 'recMinard.meta.json'), JSON.stringify({...tt.read('recMinard'), channel: 'foodlore'}));
+  const api = async () => ({status: 200, body: {data: {videos: VIDEOS, has_more: false}, error: {code: 'ok'}}});
+  const result = await collectTikTok({dir: tt.dir, now: NOW, api, scope: 'video.list', channel: 'wehumanity'});
+  assert.strictEqual(result.matched, 1, 'the Minard video is not matched to a WE, HUMANITY story');
+  assert.strictEqual(tt.read('recMinard').tiktokVideoId, undefined);
+  void calls; void tkFetch;
 });

@@ -1422,3 +1422,88 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* The account picker: one control, the same height and weight as the buttons beside it. */
+.channel-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-block-size: 32px;
+  padding-inline: 0.7rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.channel-picker:hover { border-color: var(--ink-muted); }
+.channel-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.channel-picker span {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  padding-inline-end: 0.45rem;
+  border-inline-end: 1px solid var(--border);
+}
+
+.channel-picker select {
+  appearance: none;
+  border: 0;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235c5b55' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 0.7rem center;
+  padding: 0.42rem 2rem 0.42rem 0;
+  max-inline-size: 14rem;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.channel-picker select:focus { outline: none; }
+
+/* Add account wizard */
+.account-wizard {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  inline-size: min(94vw, 640px);
+  max-block-size: 92dvb;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.25);
+}
+.account-wizard::backdrop { background: rgb(15 15 13 / 0.5); }
+.wizard-shell { display: grid; gap: 14px; padding: 20px 22px; }
+.wizard-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wizard-head h2 { margin: 0; font-size: 20px; }
+.wizard-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.wizard-steps li { counter-increment: step; padding: 4px 10px; border-radius: 999px; background: var(--surface-muted); color: var(--ink-muted); font-size: 12px; font-weight: 600; }
+.wizard-steps li::before { content: counter(step) ". "; }
+.wizard-steps li.is-current { background: var(--accent); color: var(--accent-ink); }
+.wizard-steps li.is-done { background: var(--accent-soft); color: var(--ink); }
+.wizard-step { display: grid; gap: 10px; }
+.wizard-step[hidden] { display: none; }
+.wizard-step p { margin: 0; font-size: 14px; line-height: 1.5; }
+.wizard-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.wizard-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
+.wizard-msg { margin: 0; font-size: 13px; color: var(--ink-muted); flex: 1 1 240px; }
+.wizard-msg.is-error, .wizard-result.is-error { color: var(--err); }
+.wizard-result { margin: 0; font-size: 14px; }
+.wizard-details summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.wizard-details #wz-prompt-fields { display: grid; gap: 8px; margin-top: 8px; }
+.wizard-check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.wizard-summary { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.7; }

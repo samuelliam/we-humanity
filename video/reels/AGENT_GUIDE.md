@@ -1,4 +1,4 @@
-# Writing a WE, HUMANITY story video
+# Writing a story video
 
 You write one file, `Scene.tsx`: a silent 9:16 explainer (1080×1920, 30 fps) for one researched story.
 
@@ -33,13 +33,13 @@ You write one file, `Scene.tsx`: a silent 9:16 explainer (1080×1920, 30 fps) fo
 - **Narration.** When a slide in `brief.json` has `narration`, a voice reads its heading, then its body (and sometimes the cta) at the times given (`start`, `seconds`, from the start of the chapter). The kit plays the audio; you never add audio.
   - Show each text **while it is spoken**: the heading from `narration.heading.start` to its end, then the body during `narration.body`. Use `const n = useNarration(2)` from `./kit` and pass `at={n.body.start}` and similar, rather than copying numbers.
   - The chapter's `seconds` is `narration.minSeconds`, rounded up to the tenth, as a plain number: at most 0.3 s more (0.4 s for the last chapter). Silence between chapters makes people swipe away, and a short end makes the video loop, so finish each picture's motion within the narration.
-  - The last slide's narration ends with `outro`, a spoken invitation to follow WE, HUMANITY. Show that slide's `cta` while it is spoken (`at={n.outro.start}` when `n.outro` exists), and end the chapter with it.
+  - The last slide's narration ends with `outro`, a spoken invitation to follow the account (`brief.brand.name`). Show that slide's `cta` while it is spoken (`at={n.outro.start}` when `n.outro` exists), and end the chapter with it.
   - Let the picture move with the words: reveal a drawing's part as the sentence names it.
 - Without narration, each heading and body must be on screen for at least (words ÷ 5.5) seconds plus a second for its entrance. Usually heading first, then body replaces it.
 - **First frame (checked):** slide 1's heading and a `Photo` or `Panel` are fully visible at 0 s: give both `at={0}` (the default for `Photo` and `Panel`). That picture must be at least as large as `HERO` (use `{...HERO}`, with `{...HERO_TEXT}` for slide 1's words).
 - Export exactly one thing: `export const chapters: Chapter[] = [{slide: 1, seconds: 6.6, Component: Cover}, …];` — plain numbers, every slide once and in order, 3–20 s each, 25–90 s in total.
 - Plain function components. No loops except array methods, no `new`, classes, async, `any`, casts (only `as const`), regular expressions, `Math.random` (use `random(seed)`), dates, event handlers, refs, URLs or browser globals. Index arrays with numbers only.
-- The kit draws the header, progress bar and chapter fades. Do not redraw them, and do not add the account handle: the platforms show it.
+- The kit draws the header (with the account name from `brief.brand`), progress bar and chapter fades. Do not redraw them, and do not add the account name or handle yourself: the kit and the platforms show them.
 
 ## Motion helpers
 `useSeconds()` gives seconds in this chapter; `useNarration(slide)` gives `{heading, body, cta, outro}` as `{start, end}` (or null when silent); `ramp(t, from, to)` gives 0→1; `presence(t, at, until)` fades in and out; `mix(a, b, p)` blends. `COLORS` is the palette; use it rather than new colours.

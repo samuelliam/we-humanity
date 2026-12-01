@@ -30,6 +30,9 @@ const { carouselApproval, storyReady, readMeta: readVideoMeta, sourceHash: video
 const { publishVideo, approveVideo, videoApproval, isPublishing, caption: videoCaption } = require('../scripts/video-publisher');
 const { isCrash } = require('../scripts/video/render');
 const performance = require('../scripts/performance');
+const channels = require('../scripts/channels');
+const channelSetup = require('../scripts/channel-setup');
+const sources = require('../scripts/sources');
 
 // Post stats: checked hourly, so each 24-hour and 7-day checkpoint is taken within an hour of falling due.
 const PERFORMANCE_AUTO = !/^(off|false|0|no)$/i.test(process.env.PERFORMANCE_AUTO || '');
@@ -37,10 +40,18 @@ let performanceRun = null;
 function collectPerformance() {
   if (!performanceRun) {
     loadDotEnv();
-    const tiktokToken = readTikTokToken();
-    const tiktok = tiktokToken?.access_token ? { base: TIKTOK_API_BASE, getToken: getValidTikTokAccessToken, scope: tiktokToken.scope || '' } : undefined;
-    performanceRun = performance.runOnce({ graphBase: GRAPH_API_BASE, tiktok })
-      .catch((err) => ({ instagram: { error: err.message } }))
+    // Every account, each with its own tokens; one account's stats never use another's.
+    const accounts = channels.listChannels().map(({ id }) => {
+      const creds = channels.credentials(id);
+      const tiktokToken = readTikTokToken(creds.tiktokTokenFile);
+      return {
+        channel: id,
+        token: creds.instagram.token,
+        tiktok: tiktokToken?.access_token ? { base: TIKTOK_API_BASE, getToken: () => getValidTikTokAccessToken(creds.tiktokTokenFile), scope: tiktokToken.scope || '' } : undefined,
+      };
+    });
+    performanceRun = performance.runOnce({ graphBase: GRAPH_API_BASE, accounts })
+      .catch((err) => ({ channels: {}, error: err.message }))
       .finally(() => { performanceRun = null; });
   }
   return performanceRun;
@@ -441,6 +452,7 @@ function getStories() {
       tiktokPublished: Boolean(meta.tiktokPublished),
       tiktokStatus: meta.tiktokStatus || null,
       videoStatus: videoState.STORY_ID.test(storyId) ? videoState.currentState(storyId)?.status || null : null,
+      channel: channels.channelOf(meta),
       performanceSnapshots: Array.isArray(meta.performanceSnapshots) ? meta.performanceSnapshots : [],
       renderedAt: meta.renderedAt || new Date(latestMtime).toISOString(),
       executionId: meta.executionId || null,
@@ -471,8 +483,8 @@ function percentLabel(value) {
   return value === null ? null : `${(value * 100).toFixed(1)}%`;
 }
 
-function buildPerformanceResearchContext() {
-  const allStories = getStories();
+function buildPerformanceResearchContext(channel = channels.DEFAULT_CHANNEL) {
+  const allStories = getStories().filter((story) => story.channel === channel);
   const insights = [];
   for (const platform of ['instagram', 'tiktok']) {
     const observations = allStories.flatMap((story) => {
@@ -611,7 +623,12 @@ function getExecutionDiagnostics(row) {
     const lastSuccessfulRun = [...nodeRuns].reverse().find((run) =>
       run.executionStatus === 'success' && !run.error
     );
-    const rawError = result.error?.message || failedRun?.error?.message || '';
+    // n8n's message is often generic ("Your request is invalid…"); the service's own reason is in description.
+    const message = result.error?.message || failedRun?.error?.message || '';
+    const description = String(result.error?.description || failedRun?.error?.description || '').trim();
+    let rawError = description && (!message || /invalid or could not be processed|bad request|forbidden|problem in node/i.test(message)) ? description : message;
+    const option = rawError.match(/create new select option \W*([^"\\]+)/i);
+    if (option) rawError = `Airtable has no "${option[1].trim()}" option in a single-select field (usually Pillar), and n8n may not add options. In Airtable, change the Pillar field to "Single line text" in both the Backlog and Stories tables (or add this option), then generate again.`;
     const diagnostics = {
       failedNode: result.lastNodeExecuted || failedRun?.nodeName || null,
       lastSuccessfulNode: lastSuccessfulRun?.nodeName || null,
@@ -1122,13 +1139,16 @@ function triggerPipeline(options = {}) {
   const subject = String(options.subject || '').trim();
   const subTheme = String(options.subTheme || '').trim();
   const era = String(options.era || '').trim().slice(0, 80);
+  const channel = String(options.channel || channels.DEFAULT_CHANNEL);
+  if (!channels.getChannel(channel)) return { error: `Unknown account "${channel}".`, status: 400 };
   const hasCustomOptions = Boolean(subject || subTheme || era);
-  const performanceContext = buildPerformanceResearchContext();
-  const hasStudioOptions = hasCustomOptions || Boolean(performanceContext);
+  const performanceContext = buildPerformanceResearchContext(channel);
+  // The default channel needs no entry: WF1 treats a missing channel as WE, HUMANITY.
+  const hasStudioOptions = hasCustomOptions || Boolean(performanceContext) || channel !== channels.DEFAULT_CHANNEL;
   const optionsFile = path.join(ROOT_DIR, '.studio-run-options.json');
 
   if (hasStudioOptions) {
-    fs.writeFileSync(optionsFile, JSON.stringify({ subject, subTheme, era, performanceContext }), 'utf8');
+    fs.writeFileSync(optionsFile, JSON.stringify({ subject, subTheme, era, performanceContext, ...(channel !== channels.DEFAULT_CHANNEL ? { channel } : {}) }), 'utf8');
   } else {
     try { fs.unlinkSync(optionsFile); } catch {}
   }
@@ -1136,6 +1156,7 @@ function triggerPipeline(options = {}) {
   const run = {
     runId: `run-${runSeq++}`,
     workflowId: PIPELINE_ENTRY_ID,
+    channel,
     status: 'running',
     startedAt: new Date().toISOString(),
     finishedAt: null,
@@ -1530,6 +1551,89 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, getPipelineStatus());
   }
 
+  // "Add account" wizard. Changes are accepted only from Studio's own page.
+  if (pathname === '/api/voices' && req.method === 'GET') {
+    const { VOICES, STYLE } = require('../scripts/video/voice');
+    loadDotEnv();
+    return sendJson(res, 200, { voices: VOICES, defaultVoice: process.env.VIDEO_TTS_VOICE || 'Rami', defaultStyle: STYLE });
+  }
+  // A short spoken sample in a voice and delivery, for the account wizard (one small Gemini request, cached).
+  if (pathname === '/api/channels/voice-preview' && req.method === 'POST') {
+    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Only accepted from Studio.' });
+    try {
+      loadDotEnv();
+      const body = await readJsonBody(req);
+      const voice = String(body.voice || '').trim();
+      if (voice && !/^(?:[A-Za-z]{2,30}|voice_[A-Za-z0-9_-]{3,60})$/.test(voice)) return sendJson(res, 400, { error: 'Choose a voice from the list.' });
+      const file = await require('../scripts/video/voice').previewVoice({ voice, style: String(body.style || '').slice(0, 400), text: String(body.text || '').slice(0, 300) });
+      const data = fs.readFileSync(file);
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': data.length, 'Cache-Control': 'no-store' });
+      return res.end(data);
+    } catch (err) {
+      return sendJson(res, 502, { error: err.message });
+    }
+  }
+  if (pathname === '/api/channels/source-preview' && req.method === 'POST') {
+    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Only accepted from Studio.' });
+    try {
+      const body = await readJsonBody(req);
+      const items = await sources.fetchSourceItems(body.url);
+      return sendJson(res, 200, { url: sources.normalizeUrl(body.url), count: items.length, items: items.slice(0, 8) });
+    } catch (err) {
+      return sendJson(res, err.status || 502, { error: err.message });
+    }
+  }
+  const wizardMatch = pathname.match(/^\/api\/channels(?:\/(draft)|\/([a-z][a-z0-9-]{1,30})(?:\/(instagram))?)?$/);
+  if (wizardMatch && req.method !== 'GET') {
+    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Account changes are only accepted from Studio.' });
+    const [, draft, id, instagram] = wizardMatch;
+    try {
+      const body = await readJsonBody(req);
+      loadDotEnv();
+      if (draft && req.method === 'POST') return sendJson(res, 200, await channelSetup.draftProfile(body));
+      if (!id && req.method === 'POST') return sendJson(res, 201, channelSetup.saveProfile(body));
+      if (id && !instagram && req.method === 'PUT') return sendJson(res, 200, channelSetup.saveProfile({ ...body, id }, { update: true }));
+      if (id && instagram && req.method === 'POST') return sendJson(res, 200, await channelSetup.connectInstagram(id, body, { graphBase: GRAPH_API_BASE }));
+      return sendJson(res, 405, { error: 'Method not allowed' });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { error: err.message, errors: err.errors });
+    }
+  }
+  if (wizardMatch?.[3] && req.method === 'GET') return sendJson(res, 200, channelSetup.instagramStatus(wizardMatch[2]));
+
+  if (req.method === 'GET' && pathname === '/api/channels') {
+    return sendJson(res, 200, { defaultChannel: channels.DEFAULT_CHANNEL, channels: channels.listChannels() });
+  }
+  const channelGet = req.method === 'GET' && pathname.match(/^\/api\/channels\/([a-z][a-z0-9-]{1,30})(\/prompt)?$/);
+  if (channelGet) {
+    const profile = channels.getChannel(channelGet[1]);
+    if (!profile) return sendJson(res, 404, { error: 'Unknown account' });
+    if (!channelGet[2]) return sendJson(res, 200, profile);
+    // n8n fetches /prompt for each story: the text its prompts need, nothing about the accounts.
+    // WF1 adds ?source=1: an account with a content source then gets its current items to choose from.
+    const prompt = channels.promptProfile(profile);
+    if (url.searchParams.get('source') === '1' && profile.source?.url) {
+      try {
+        prompt.text.sourceBlock = sources.sourceBlock(profile.source.url, await sources.fetchSourceItems(profile.source.url));
+      } catch (err) {
+        return sendJson(res, 502, { error: `Could not read ${profile.name}'s content source (${profile.source.url}): ${err.message}` });
+      }
+    }
+    return sendJson(res, 200, prompt);
+  }
+
+  // Which account a pipeline run is for: the one picked in Studio, or for the daily scheduled run,
+  // the scheduled accounts in turn (one per day, so every workflow in that run agrees).
+  if (req.method === 'GET' && pathname === '/api/pipeline/channel') {
+    let channel = currentPipelineRun?.channel;
+    if (!channel) {
+      const daily = channels.listChannels().filter((c) => (c.schedule || 'daily') === 'daily');
+      const day = Math.floor(Date.now() / 86400000);
+      channel = daily.length ? daily[day % daily.length].id : channels.DEFAULT_CHANNEL;
+    }
+    return sendJson(res, 200, { channel });
+  }
+
   if (req.method === 'POST' && pathname === '/api/pipeline/trigger') {
     const body = await readJsonBody(req);
     const result = triggerPipeline(body);
@@ -1601,13 +1705,15 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Stats status for one account (?channel=), as the Performance tab shows it.
+  const statusChannel = url.searchParams.get('channel') || channels.DEFAULT_CHANNEL;
   if (pathname === '/api/performance/status' && req.method === 'GET') {
-    return sendJson(res, 200, { auto: PERFORMANCE_AUTO, running: Boolean(performanceRun), ...performance.readStatus() });
+    return sendJson(res, 200, { auto: PERFORMANCE_AUTO, running: Boolean(performanceRun), ...(performance.readStatus().channels?.[statusChannel] || {}) });
   }
   if (pathname === '/api/performance/refresh' && req.method === 'POST') {
     if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Only accepted from Studio.' });
     const status = await collectPerformance();
-    return sendJson(res, 200, { auto: PERFORMANCE_AUTO, ...status });
+    return sendJson(res, 200, { auto: PERFORMANCE_AUTO, ...(status.channels?.[statusChannel] || {}), ...(status.error ? { error: status.error } : {}) });
   }
 
   const performanceMatch = req.method === 'POST' && pathname.match(/^\/api\/stories\/([^/]+)\/performance$/);
@@ -1798,6 +1904,8 @@ const server = http.createServer(async (req, res) => {
           try { meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch {}
         }
         if (body.title && !meta.title) meta.title = body.title;
+        // The account the story belongs to, as WF4 read it from the story (absent for WE, HUMANITY).
+        if (body.channel && channels.getChannel(body.channel) && !meta.channel) meta.channel = body.channel;
         if (body.pillar && !meta.pillar) meta.pillar = body.pillar;
         if (body.instagramCaption && !meta.instagramCaption) meta.instagramCaption = body.instagramCaption;
         if (body.linkedinCaption && !meta.linkedinCaption) meta.linkedinCaption = body.linkedinCaption;
@@ -1819,9 +1927,11 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // TikTok connection per account (?channel=); each account has its own token file.
+  const tiktokChannel = channels.getChannel(url.searchParams.get('channel') || channels.DEFAULT_CHANNEL)?.id || channels.DEFAULT_CHANNEL;
   if (req.method === 'GET' && pathname === '/api/tiktok/status') {
     loadDotEnv();
-    const tok = readTikTokToken();
+    const tok = readTikTokToken(channels.credentials(tiktokChannel).tiktokTokenFile);
     // Permissions .env asks for that the saved token was not granted: reconnecting adds them.
     const granted = String(tok?.scope || '').split(/[,\s]+/);
     const wanted = String(process.env.TIKTOK_SCOPES || '').split(/[,\s]+/).filter(Boolean);
@@ -1836,7 +1946,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const redirectUri = process.env.TIKTOK_REDIRECT_URI || `http://127.0.0.1:${PORT}/api/tiktok/callback`;
       const state = crypto.randomBytes(12).toString('hex');
-      const authUrl = getTikTokAuthUrl(redirectUri, state);
+      const authUrl = getTikTokAuthUrl(redirectUri, state, { tokenFile: channels.credentials(tiktokChannel).tiktokTokenFile });
       res.writeHead(302, { Location: authUrl });
       return res.end();
     } catch (err) {

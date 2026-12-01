@@ -38,6 +38,8 @@ export type Brief = {
   storyId: string;
   title: string;
   pillar: string;
+  /** The account the video is for; the kit draws its name in the header. */
+  brand?: {name: string; handle: string; outro?: string; voice?: string; voiceStyle?: string};
   slides: BriefSlide[];
 };
 

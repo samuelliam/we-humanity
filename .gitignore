@@ -12,3 +12,5 @@ firebase-service-account.json
 
 .firebase/
 functions/node_modules/
+.channel-secrets.json
+.tiktok-token.*.json

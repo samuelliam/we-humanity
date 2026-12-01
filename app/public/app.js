@@ -61,7 +61,12 @@ const lightboxPrevBtn = document.getElementById('lightbox-prev');
 const lightboxNextBtn = document.getElementById('lightbox-next');
 const lightboxCloseBtn = document.getElementById('lightbox-close');
 
-let stories = [];
+let stories = []; // the selected account's stories
+let allStories = [];
+let channelProfiles = [];
+let currentChannel = localStorage.getItem('channel') || 'wehumanity';
+const channelSelectEl = document.getElementById('channel-select');
+const currentProfile = () => channelProfiles.find((c) => c.id === currentChannel) || null;
 let selectedStoryId = null;
 let pollTimer = null;
 let uiTickTimer = null;
@@ -722,7 +727,7 @@ function renderSelectedStory() {
       ? `Published: ${story.instagramPermalink}`
       : !story.approved
         ? 'Approve this story before publishing'
-        : 'Upload slides to Firebase Storage and publish carousel to @by.wehumanity';
+        : `Upload slides to Firebase Storage and publish carousel to @${currentProfile()?.handle || 'by.wehumanity'}`;
   }
   if (publishTtBtn) {
     publishTtBtn.textContent = story.tiktokPublished ? 'Sent to TikTok ✓' : 'Send to TikTok';
@@ -955,6 +960,7 @@ async function triggerPipeline() {
   runPipelineBtn.disabled = true;
   runPipelineBtn.textContent = 'Starting…';
   const payload = {
+    channel: currentChannel,
     subTheme: subthemeSelectEl ? subthemeSelectEl.value : '',
     era: eraSelectEl ? eraSelectEl.value : '',
     subject: customSubjectInputEl ? customSubjectInputEl.value.trim() : '',
@@ -1063,8 +1069,8 @@ if (publishIgBtn) {
       pipelineBadgeEl.textContent = 'Published';
       pipelineSummaryEl.dataset.error = 'false';
       pipelineSummaryEl.textContent = data.permalink
-        ? `Published to @by.wehumanity: ${data.permalink}`
-        : 'Published carousel to @by.wehumanity.';
+        ? `Published to @${currentProfile()?.handle || 'by.wehumanity'}: ${data.permalink}`
+        : `Published carousel to @${currentProfile()?.handle || 'by.wehumanity'}.`;
       await loadAll();
     } catch (err) {
       pipelineBadgeEl.dataset.state = 'error';
@@ -1114,10 +1120,16 @@ if (publishTtBtn) {
   });
 }
 
-(async function checkTikTokConnection() {
+/** The TikTok button for the selected account: Connect, Reconnect (missing permissions) or connected. */
+async function checkTikTokConnection() {
   if (!connectTiktokBtn) return;
+  const authHref = `/api/tiktok/auth?channel=${encodeURIComponent(currentChannel)}`;
+  connectTiktokBtn.href = authHref;
+  connectTiktokBtn.textContent = 'Connect TikTok';
+  connectTiktokBtn.title = '';
+  connectTiktokBtn.classList.remove('btn-approved');
   try {
-    const res = await fetch('/api/tiktok/status');
+    const res = await fetch(`/api/tiktok/status?channel=${encodeURIComponent(currentChannel)}`);
     const data = await res.json().catch(() => ({}));
     if (data.configured && !data.connected) {
       connectTiktokBtn.hidden = false;
@@ -1132,7 +1144,8 @@ if (publishTtBtn) {
       connectTiktokBtn.classList.add('btn-approved');
     }
   } catch {}
-})();
+}
+checkTikTokConnection();
 
 if (deleteStoryBtn) {
   deleteStoryBtn.addEventListener('click', async () => {
@@ -1418,7 +1431,7 @@ onVideoClick('approve-btn', null, 'approve', () => 'Approved.');
 // "Send again" skips this first question; Studio's own resend question follows instead.
 const resending = (key) => videoEls[key].textContent.endsWith('Send again');
 onVideoClick('tt-btn', () => resending('tt-btn') || confirm('Send this video to your TikTok inbox as a draft? Copy the caption below and paste it when you post.'), 'publish-tiktok', () => 'Sent. Open TikTok on your phone to finish the draft.');
-onVideoClick('ig-btn', () => resending('ig-btn') || confirm('Publish this Reel to @by.wehumanity now? It is public straight away and has no music.'), 'publish-instagram', (d) => (d.permalink ? `Published: ${d.permalink}` : 'Published.'));
+onVideoClick('ig-btn', () => resending('ig-btn') || confirm(`Publish this Reel to @${currentProfile()?.handle || 'by.wehumanity'} now? It is public straight away and has no music.`), 'publish-instagram', (d) => (d.permalink ? `Published: ${d.permalink}` : 'Published.'));
 
 if (stopPipelineBtn) {
   stopPipelineBtn.addEventListener('click', stopPipeline);
@@ -1436,8 +1449,9 @@ async function loadAll() {
   }
   if (stRes.ok) {
     const stData = await stRes.json();
-    stories = stData.stories || [];
-    if (!selectedStoryId && stories.length) {
+    allStories = stData.stories || [];
+    stories = allStories.filter((s) => (s.channel || 'wehumanity') === currentChannel);
+    if ((!selectedStoryId || !stories.some((s) => s.storyId === selectedStoryId)) && stories.length) {
       selectedStoryId = stories[0].storyId;
     }
     renderStoryList();
@@ -1469,7 +1483,7 @@ function renderPerformanceStatus(data) {
 
 async function loadPerformanceStatus() {
   try {
-    const res = await fetch('/api/performance/status');
+    const res = await fetch(`/api/performance/status?channel=${encodeURIComponent(currentChannel)}`);
     if (res.ok) renderPerformanceStatus(await res.json());
   } catch { /* shown on the next check */ }
 }
@@ -1478,7 +1492,7 @@ performanceRefreshBtn?.addEventListener('click', async () => {
   performanceRefreshBtn.disabled = true;
   performanceAutoStatusEl.textContent = 'Checking Instagram and TikTok…';
   try {
-    const res = await fetch('/api/performance/refresh', { method: 'POST' });
+    const res = await fetch(`/api/performance/refresh?channel=${encodeURIComponent(currentChannel)}`, { method: 'POST' });
     renderPerformanceStatus(await res.json());
     await loadAll();
   } catch {
@@ -1489,6 +1503,348 @@ performanceRefreshBtn?.addEventListener('click', async () => {
 });
 loadPerformanceStatus();
 setInterval(loadPerformanceStatus, 60 * 1000);
+
+/** Fills a select with a channel's options, keeping its first ("any") option and the current choice when it still exists. */
+function fillOptions(select, items) {
+  if (!select) return;
+  const keep = select.value;
+  const first = select.options[0];
+  select.replaceChildren(first);
+  for (const { value, label } of items) select.add(new Option(label, value));
+  select.value = [...select.options].some((o) => o.value === keep) ? keep : '';
+}
+
+function applyChannel() {
+  const profile = currentProfile();
+  if (!profile) return;
+  if (subthemeSelectEl) {
+    subthemeSelectEl.options[0].textContent = `Auto-rotate (all ${profile.subThemes.length} themes)`;
+    fillOptions(subthemeSelectEl, profile.subThemes.map((t) => ({ value: t.name, label: t.name })));
+  }
+  fillOptions(eraSelectEl, profile.eras || []);
+  document.title = `${profile.name} — Content Studio`;
+  const previewHandle = document.getElementById('ig-preview-handle');
+  if (previewHandle) previewHandle.textContent = profile.handle;
+  const heading = document.querySelector('.studio-header h1');
+  if (heading) heading.textContent = `${profile.name} Studio`;
+  stories = allStories.filter((s) => (s.channel || 'wehumanity') === currentChannel);
+  if (!stories.some((s) => s.storyId === selectedStoryId)) selectedStoryId = stories[0]?.storyId || null;
+  renderStoryList();
+  renderSelectedStory();
+  checkTikTokConnection();
+  loadPerformanceStatus();
+}
+
+async function loadChannels() {
+  try {
+    const res = await fetch('/api/channels');
+    if (!res.ok) return;
+    const data = await res.json();
+    channelProfiles = data.channels || [];
+    if (!channelProfiles.some((c) => c.id === currentChannel)) currentChannel = data.defaultChannel;
+    channelSelectEl.replaceChildren(...channelProfiles.map((c) => new Option(c.name, c.id)));
+    channelSelectEl.add(new Option('＋ Add account…', '__add'));
+    channelSelectEl.add(new Option('Account settings…', '__settings'));
+    channelSelectEl.value = currentChannel;
+    applyChannel();
+  } catch { /* Studio keeps showing the default account */ }
+}
+
+channelSelectEl?.addEventListener('change', () => {
+  const choice = channelSelectEl.value;
+  if (choice === '__add' || choice === '__settings') {
+    channelSelectEl.value = currentChannel;
+    openWizard(choice === '__settings' ? currentProfile() : null);
+    return;
+  }
+  currentChannel = choice;
+  localStorage.setItem('channel', currentChannel);
+  applyChannel();
+});
+loadChannels();
+
+// ---------------------------------------------------------------- Add account wizard
+const wizardEl = document.getElementById('account-wizard');
+const wz = (id) => document.getElementById(id);
+const PROMPT_FIELDS = [
+  ['voice', 'Writing voice'], ['narrativeArc', 'Story arc'], ['rememberFocus', 'The takeaway each story ends on'], ['briefFocus', 'What each story brief covers'],
+  ['sourcing', 'Where subjects should be documented'], ['rotationExample', 'Example of varying sub-themes (optional)'], ['copyPointOfView', 'Carousel point of view'],
+  ['lessonNoun', 'Name for the final slide\'s lesson'], ['disciplineExamples', 'Disciplines named in captions'], ['creatorsOpinion', 'Opinion asked for in captions'],
+  ['saveLine', 'Save prompt in captions'], ['designIdentity', 'Visual identity phrase'], ['ctaFallback', 'Fallback closing question'], ['fallbackHashtags', 'Fallback hashtags'],
+];
+const wizard = { step: 1, profile: null, editing: false };
+
+wz('wz-prompt-fields').replaceChildren(...PROMPT_FIELDS.map(([key, label]) => {
+  const field = document.createElement('label');
+  field.className = 'control-field';
+  const span = document.createElement('span');
+  span.textContent = label;
+  const area = document.createElement('textarea');
+  area.rows = 2;
+  area.id = `wz-p-${key}`;
+  field.append(span, area);
+  return field;
+}));
+
+function wizardMessage(text, error = false) {
+  wz('wizard-msg').textContent = text || '';
+  wz('wizard-msg').classList.toggle('is-error', error);
+}
+
+function showWizardStep(step) {
+  wizard.step = step;
+  wizardEl.querySelectorAll('.wizard-step').forEach((el) => { el.hidden = Number(el.dataset.step) !== step; });
+  [...wz('wizard-steps').children].forEach((li, i) => {
+    li.classList.toggle('is-current', i + 1 === step);
+    li.classList.toggle('is-done', i + 1 < step);
+  });
+  wz('wizard-back').disabled = step === 1;
+  wz('wizard-next').hidden = step === 6;
+  wz('wizard-next').disabled = step <= 2;
+  wizardMessage('');
+  if (step === 4) wz('wz-tt-connect').href = `/api/tiktok/auth?channel=${encodeURIComponent(wizard.profile.id)}`;
+  if (step === 3) loadWizardInstagram();
+  if (step === 6) renderWizardSummary();
+}
+
+function fillProfileForm(p) {
+  wz('wz-id').value = p.id || '';
+  wz('wz-id').disabled = wizard.editing;
+  wz('wz-description').value = p.description || '';
+  wz('wz-pillars').value = (p.pillars || []).join('\n');
+  wz('wz-subthemes').value = (p.subThemes || []).map((t) => `${t.name}: ${t.examples}`).join('\n');
+  wz('wz-eras').value = (p.eras || []).map((e) => e.label).join('\n');
+  if (p.source?.url) wz('wz-source').value = p.source.url;
+  loadVoices().then(() => { wz('wz-voice').value = p.voice || ''; });
+  wz('wz-voice-style').value = p.voiceStyle || '';
+  wz('wz-outro').value = p.outro ?? `Follow ${p.name} for more stories like this.`;
+  wz('wz-schedule').value = p.schedule === 'daily' ? 'daily' : 'off';
+  for (const [key] of PROMPT_FIELDS) wz(`wz-p-${key}`).value = p.prompt?.[key] || '';
+}
+
+function readProfileForm() {
+  const lines = (id) => wz(id).value.split('\n').map((l) => l.trim()).filter(Boolean);
+  const prompt = {};
+  for (const [key] of PROMPT_FIELDS) {
+    const value = wz(`wz-p-${key}`).value;
+    if (value.trim() || key === 'rotationExample') prompt[key] = key === 'rotationExample' ? value : value.trim();
+  }
+  return {
+    id: wz('wz-id').value.trim(), name: wz('wz-name').value.trim(), handle: wz('wz-handle').value.trim().replace(/^@/, ''),
+    description: wz('wz-description').value.trim(),
+    pillars: lines('wz-pillars'),
+    subThemes: lines('wz-subthemes').map((l) => { const i = l.indexOf(':'); return i > 0 ? { name: l.slice(0, i).trim(), examples: l.slice(i + 1).trim() } : { name: l, examples: '' }; }),
+    eras: lines('wz-eras').map((label) => ({ value: label, label })),
+    outro: wz('wz-outro').value.trim(),
+    schedule: wz('wz-schedule').value,
+    ...(wz('wz-source').value.trim() ? { source: { url: wz('wz-source').value.trim() } } : {}),
+    ...(wz('wz-voice').value ? { voice: wz('wz-voice').value } : {}),
+    ...(wz('wz-voice-style').value.trim() ? { voiceStyle: wz('wz-voice-style').value.trim() } : {}),
+    prompt,
+  };
+}
+
+async function wizardFetch(url, options = {}) {
+  const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...options });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+function openWizard(profile) {
+  wizard.editing = Boolean(profile);
+  if (profile && profile.id === 'wehumanity') {
+    alert('WE, HUMANITY is set up in its own files (.env and channels/wehumanity.json). Account settings are for accounts added here.');
+    return;
+  }
+  wizard.profile = profile || null;
+  wz('wizard-title').textContent = profile ? `${profile.name}: account settings` : 'Add an account';
+  wz('wz-name').value = profile?.name || '';
+  wz('wz-handle').value = profile?.handle || '';
+  wz('wz-niche').value = '';
+  wz('wz-source').value = profile?.source?.url || '';
+  wz('wz-source-result').textContent = '';
+  wz('wz-ig-user').value = '';
+  wz('wz-ig-token').value = '';
+  wz('wz-ig-result').textContent = '';
+  wz('wz-tt-result').textContent = '';
+  wz('wz-airtable').checked = Boolean(localStorage.getItem('airtableChannelField'));
+  if (profile) fillProfileForm(profile);
+  wizardEl.showModal();
+  showWizardStep(profile ? 2 : 1);
+}
+
+wz('wizard-close').addEventListener('click', () => wizardEl.close());
+wz('wizard-back').addEventListener('click', () => showWizardStep(Math.max(1, wizard.step - 1)));
+wz('wizard-next').addEventListener('click', () => {
+  if (wizard.step === 5 && !wz('wz-airtable').checked) {
+    wizardMessage('Add the Channel field first, or tick the box once it exists. Without it, new stories are saved as WE, HUMANITY.', true);
+    return;
+  }
+  showWizardStep(wizard.step + 1);
+});
+wz('wz-airtable').addEventListener('change', () => {
+  if (wz('wz-airtable').checked) localStorage.setItem('airtableChannelField', '1'); else localStorage.removeItem('airtableChannelField');
+});
+
+wz('wz-draft').addEventListener('click', async () => {
+  const button = wz('wz-draft');
+  button.disabled = true;
+  wizardMessage('Drafting the profile with Gemini…');
+  try {
+    const draft = await wizardFetch('/api/channels/draft', { method: 'POST', body: JSON.stringify({ name: wz('wz-name').value, handle: wz('wz-handle').value, niche: wz('wz-niche').value, source: wz('wz-source').value }) });
+    fillProfileForm(draft);
+    showWizardStep(2);
+    wizardMessage('Draft ready. Read it through and edit anything before saving.');
+  } catch (err) {
+    wizardMessage(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+let voicesLoaded = null;
+/** The narrator dropdown: the default first, then every voice with its character. */
+function loadVoices() {
+  voicesLoaded ||= wizardFetch('/api/voices').then((data) => {
+    const select = wz('wz-voice');
+    select.replaceChildren(new Option(`Default (${data.defaultVoice}, as WE, HUMANITY)`, ''), ...data.voices.map((v) => new Option(`${v.name} (${v.hint})`, v.name)));
+    wz('wz-voice-style').placeholder = data.defaultStyle;
+  }).catch(() => { voicesLoaded = null; });
+  return voicesLoaded;
+}
+
+wz('wz-voice-preview').addEventListener('click', async () => {
+  const button = wz('wz-voice-preview');
+  const result = wz('wz-voice-result');
+  button.disabled = true;
+  result.classList.remove('is-error');
+  result.textContent = 'Recording a short sample…';
+  try {
+    const name = wz('wz-name').value.trim() || 'this account';
+    const res = await fetch('/api/channels/voice-preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voice: wz('wz-voice').value, style: wz('wz-voice-style').value, text: `This is ${name}. Here is the story everyone is talking about today, and why it matters.` }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Preview failed (${res.status})`);
+    const audio = wz('wz-voice-audio');
+    if (audio.src) URL.revokeObjectURL(audio.src);
+    audio.src = URL.createObjectURL(await res.blob());
+    audio.hidden = false;
+    await audio.play().catch(() => undefined);
+    result.textContent = '';
+  } catch (err) {
+    result.textContent = err.message;
+    result.classList.add('is-error');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+wz('wz-source-test').addEventListener('click', async () => {
+  const result = wz('wz-source-result');
+  result.classList.remove('is-error');
+  result.textContent = 'Reading the source…';
+  try {
+    const data = await wizardFetch('/api/channels/source-preview', { method: 'POST', body: JSON.stringify({ url: wz('wz-source').value }) });
+    wz('wz-source').value = data.url;
+    result.textContent = `Found ${data.count} items. Top ones: ${data.items.slice(0, 4).map((i) => `“${i.title}”`).join(', ')}.`;
+  } catch (err) {
+    result.textContent = err.message;
+    result.classList.add('is-error');
+  }
+});
+
+wz('wz-manual').addEventListener('click', () => {
+  const name = wz('wz-name').value.trim();
+  if (!name || !wz('wz-handle').value.trim()) { wizardMessage('Give the account a name and a handle first.', true); return; }
+  fillProfileForm({ id: name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '').slice(0, 30), name, subThemes: [], pillars: [] });
+  showWizardStep(2);
+});
+
+wz('wz-save').addEventListener('click', async () => {
+  const button = wz('wz-save');
+  button.disabled = true;
+  try {
+    const profile = readProfileForm();
+    const saved = wizard.editing
+      ? await wizardFetch(`/api/channels/${encodeURIComponent(wizard.profile.id)}`, { method: 'PUT', body: JSON.stringify(profile) })
+      : await wizardFetch('/api/channels', { method: 'POST', body: JSON.stringify(profile) });
+    wizard.profile = saved;
+    wizard.editing = true;
+    await loadChannels();
+    showWizardStep(3);
+    wizardMessage(`Saved ${saved.name}.`);
+  } catch (err) {
+    wizardMessage(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function loadWizardInstagram() {
+  try {
+    const status = await wizardFetch(`/api/channels/${encodeURIComponent(wizard.profile.id)}/instagram`);
+    wz('wz-ig-result').textContent = status.connected ? `Connected: @${status.username} (token ${status.masked}). Paste a new token only to replace it.` : 'Not connected yet.';
+    wz('wizard-next').disabled = false;
+  } catch { /* shown when tested */ }
+}
+
+wz('wz-ig-test').addEventListener('click', async () => {
+  const button = wz('wz-ig-test');
+  button.disabled = true;
+  wz('wz-ig-result').classList.remove('is-error');
+  wz('wz-ig-result').textContent = 'Checking with Instagram…';
+  try {
+    const result = await wizardFetch(`/api/channels/${encodeURIComponent(wizard.profile.id)}/instagram`, { method: 'POST', body: JSON.stringify({ userId: wz('wz-ig-user').value, token: wz('wz-ig-token').value }) });
+    wz('wz-ig-token').value = '';
+    const notes = [result.publish ? 'can publish' : 'cannot publish yet (add instagram_content_publish)', result.insights ? 'can read stats' : 'cannot read stats yet (add instagram_manage_insights)'];
+    wz('wz-ig-result').textContent = `Connected to @${result.username} (token ${result.masked}): ${notes.join(', ')}.`;
+  } catch (err) {
+    wz('wz-ig-result').textContent = err.message;
+    wz('wz-ig-result').classList.add('is-error');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+wz('wz-tt-check').addEventListener('click', async () => {
+  try {
+    const status = await wizardFetch(`/api/tiktok/status?channel=${encodeURIComponent(wizard.profile.id)}`);
+    wz('wz-tt-result').classList.toggle('is-error', !status.connected);
+    wz('wz-tt-result').textContent = !status.connected ? 'Not connected yet. Use Connect TikTok, then check again.'
+      : status.missingScopes?.length ? `Connected, but missing: ${status.missingScopes.join(', ')}. Reconnect to grant them (stats need video.list and user.info.stats).`
+        : 'Connected, with every permission Studio asks for.';
+  } catch (err) {
+    wz('wz-tt-result').textContent = err.message;
+  }
+});
+
+async function renderWizardSummary() {
+  const id = wizard.profile.id;
+  const [ig, tt] = await Promise.all([
+    wizardFetch(`/api/channels/${encodeURIComponent(id)}/instagram`).catch(() => ({})),
+    wizardFetch(`/api/tiktok/status?channel=${encodeURIComponent(id)}`).catch(() => ({})),
+  ]);
+  const rows = [
+    ['Profile saved', true],
+    [ig.connected ? `Instagram: @${ig.username}` : 'Instagram: not connected', Boolean(ig.connected)],
+    [tt.connected ? `TikTok connected${tt.missingScopes?.length ? ` (missing ${tt.missingScopes.join(', ')})` : ''}` : 'TikTok: not connected', Boolean(tt.connected)],
+    [wz('wz-airtable').checked ? 'Airtable Channel field: added' : 'Airtable Channel field: not confirmed', wz('wz-airtable').checked],
+  ];
+  wz('wz-summary').replaceChildren(...rows.map(([text, ok]) => {
+    const li = document.createElement('li');
+    li.textContent = `${ok ? '✓' : '✗'} ${text}`;
+    return li;
+  }));
+}
+
+wz('wz-switch').addEventListener('click', async () => {
+  currentChannel = wizard.profile.id;
+  localStorage.setItem('channel', currentChannel);
+  wizardEl.close();
+  await loadChannels();
+});
 
 runPipelineBtn.addEventListener('click', triggerPipeline);
 refreshBtn.addEventListener('click', loadAll);

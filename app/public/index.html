@@ -18,6 +18,10 @@
         </div>
       </div>
       <div class="header-actions">
+        <label class="channel-picker">
+          <span>Account</span>
+          <select id="channel-select" aria-label="Account"></select>
+        </label>
         <a id="connect-tiktok-btn" class="btn btn-secondary" href="/api/tiktok/auth" hidden>Connect TikTok</a>
         <button type="button" id="refresh-btn" class="btn btn-secondary">Refresh</button>
       </div>
@@ -126,7 +130,7 @@
                   <div class="ig-card-header">
                     <div class="avatar" aria-hidden="true">WH</div>
                     <div class="ig-handle">
-                      <strong>by.wehumanity</strong>
+                      <strong id="ig-preview-handle">by.wehumanity</strong>
                       <span id="ig-pillar-sub">Design &amp; Engineering</span>
                     </div>
                     <div class="ig-header-actions">
@@ -380,6 +384,93 @@
       </div>
     </main>
   </div>
+
+  <dialog class="account-wizard" id="account-wizard" aria-labelledby="wizard-title">
+    <div class="wizard-shell">
+      <header class="wizard-head">
+        <h2 id="wizard-title">Add an account</h2>
+        <button type="button" class="btn btn-secondary" id="wizard-close">Close</button>
+      </header>
+      <ol class="wizard-steps" id="wizard-steps">
+        <li>Basics</li><li>Profile</li><li>Instagram</li><li>TikTok</li><li>Airtable</li><li>Done</li>
+      </ol>
+
+      <section class="wizard-step" data-step="1">
+        <p>Each account has its own niche, voice and look, but uses the same pipeline: a researched story, a carousel and a narrated video.</p>
+        <label class="control-field"><span>Account name</span><input id="wz-name" maxlength="60" placeholder="e.g. Food Lore"></label>
+        <label class="control-field"><span>Handle (without @)</span><input id="wz-handle" maxlength="60" placeholder="e.g. food.lore"></label>
+        <label class="control-field"><span>Niche and audience</span><textarea id="wz-niche" rows="3" maxlength="600" placeholder="What the stories are about, and who they're for"></textarea></label>
+        <label class="control-field"><span>Content source (optional)</span><input id="wz-source" maxlength="300" placeholder="e.g. news.ycombinator.com, or a site's RSS feed"></label>
+        <div class="wizard-actions"><button type="button" class="btn btn-secondary" id="wz-source-test">Test source</button></div>
+        <p class="wizard-result" id="wz-source-result" role="status"></p>
+        <p class="performance-helper">With a source, each new story is picked from its current items (Hacker News: the front page, ranked by points and comments). Without one, stories are researched from scratch like WE, HUMANITY's.</p>
+        <div class="wizard-actions">
+          <button type="button" class="btn btn-primary" id="wz-draft">Draft profile with AI</button>
+          <button type="button" class="btn btn-secondary" id="wz-manual">Write it myself</button>
+        </div>
+        <p class="performance-helper">The AI draft is one Gemini request, paid from your Google Cloud credits. You can edit everything before saving.</p>
+      </section>
+
+      <section class="wizard-step" data-step="2">
+        <label class="control-field"><span>Account ID (lowercase letters and digits)</span><input id="wz-id" maxlength="31"></label>
+        <label class="control-field"><span>Series description (used in prompts; starts with &ldquo;a series about&rdquo;)</span><textarea id="wz-description" rows="2" maxlength="400"></textarea></label>
+        <label class="control-field"><span>Categories (one per line)</span><textarea id="wz-pillars" rows="2"></textarea></label>
+        <label class="control-field"><span>Sub-themes (one per line: Name: examples)</span><textarea id="wz-subthemes" rows="4"></textarea></label>
+        <label class="control-field"><span>Eras (optional, one per line)</span><textarea id="wz-eras" rows="2"></textarea></label>
+        <label class="control-field"><span>Spoken outro at the end of each video</span><input id="wz-outro" maxlength="200"></label>
+        <label class="control-field"><span>Narrator voice</span><select id="wz-voice"></select></label>
+        <label class="control-field"><span>Narration style (how the narrator delivers it; empty uses WE, HUMANITY's)</span><textarea id="wz-voice-style" rows="3" maxlength="400"></textarea></label>
+        <div class="wizard-actions">
+          <button type="button" class="btn btn-secondary" id="wz-voice-preview">Preview voice</button>
+          <audio id="wz-voice-audio" controls hidden></audio>
+        </div>
+        <p class="wizard-result" id="wz-voice-result" role="status"></p>
+        <label class="control-field"><span>Daily scheduled story</span><select id="wz-schedule"><option value="off">Off: only when I press Generate</option><option value="daily">On: take turns in the daily run</option></select></label>
+        <details class="wizard-details">
+          <summary>Prompt wording (advanced)</summary>
+          <div id="wz-prompt-fields"></div>
+        </details>
+        <div class="wizard-actions"><button type="button" class="btn btn-primary" id="wz-save">Save account</button></div>
+      </section>
+
+      <section class="wizard-step" data-step="3">
+        <p>Connect the account's Instagram (a Business or Creator account linked to a Facebook Page). In the Meta developer app, generate a token that includes <code>instagram_basic</code>, <code>instagram_content_publish</code>, <code>pages_show_list</code>, <code>pages_read_engagement</code> and <code>instagram_manage_insights</code> (for stats), and use a long-lived or system-user token.</p>
+        <label class="control-field"><span>Instagram user ID (the business account ID)</span><input id="wz-ig-user" inputmode="numeric" maxlength="25"></label>
+        <label class="control-field"><span>Access token</span><input id="wz-ig-token" type="password" autocomplete="off"></label>
+        <div class="wizard-actions"><button type="button" class="btn btn-primary" id="wz-ig-test">Test and save</button></div>
+        <p class="wizard-result" id="wz-ig-result" role="status"></p>
+        <p class="performance-helper">Saved only on this Mac, in a private file; Studio never shows the token again.</p>
+      </section>
+
+      <section class="wizard-step" data-step="4">
+        <p>Connect the account's TikTok. First sign in to <strong>that</strong> TikTok account in your browser (and out of WE, HUMANITY's), then connect. It opens in a new tab; come back here afterwards.</p>
+        <div class="wizard-actions">
+          <a class="btn btn-primary" id="wz-tt-connect" target="_blank" rel="noopener">Connect TikTok</a>
+          <button type="button" class="btn btn-secondary" id="wz-tt-check">Check connection</button>
+        </div>
+        <p class="wizard-result" id="wz-tt-result" role="status"></p>
+      </section>
+
+      <section class="wizard-step" data-step="5">
+        <p>Stories remember their account in Airtable. In both the <strong>Backlog</strong> and the <strong>Stories</strong> tables, add a field named <code>Channel</code> of type <em>Single line text</em> (leave it empty on existing records: empty means WE, HUMANITY). This is needed once, for all accounts.</p>
+        <label class="wizard-check"><input type="checkbox" id="wz-airtable"> The Channel field exists in both tables</label>
+      </section>
+
+      <section class="wizard-step" data-step="6">
+        <ul class="wizard-summary" id="wz-summary"></ul>
+        <p>To make a first story, switch to the account and press <strong>Generate Story &amp; Carousel</strong>. That uses Gemini (your credits); generating its video afterwards uses one video-agent run on your Claude plan.</p>
+        <div class="wizard-actions"><button type="button" class="btn btn-primary" id="wz-switch">Switch to this account</button></div>
+      </section>
+
+      <footer class="wizard-foot">
+        <p class="wizard-msg" id="wizard-msg" role="status" aria-live="polite"></p>
+        <div class="wizard-actions">
+          <button type="button" class="btn btn-secondary" id="wizard-back">Back</button>
+          <button type="button" class="btn btn-secondary" id="wizard-next">Next</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
 
   <dialog class="lightbox-dialog" id="slide-lightbox" aria-label="Slide preview">
     <div class="lightbox-bar">

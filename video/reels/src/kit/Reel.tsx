@@ -50,7 +50,7 @@ const Frame: React.FC<{brief: Brief; frames: number[]}> = ({brief, frames}) => {
     <div data-wh="frame" style={{position: 'absolute', inset: 0}}>
       <div style={{position: 'absolute', left: 100, right: 100, top: 250, display: 'flex', justifyContent: 'space-between'}}>
         <span style={{...text, color: COLORS.ink}}>
-          WE, HUMANITY
+          {(brief.brand?.name || 'WE, HUMANITY').toUpperCase()}
           <span style={{color: COLORS.muted, fontWeight: 500}}>{`  ·  ${brief.pillar.toUpperCase()}`}</span>
         </span>
         <span style={{...text, color: COLORS.muted, fontVariantNumeric: 'tabular-nums'}}>

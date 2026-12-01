@@ -64,6 +64,29 @@ async function run() {
     assert.ok(!result.slides[1].narration.cta);
     assert.ok(result.slides[1].narration.outro, 'the last slide ends with the follow invitation');
     assert.ok(!result.slides[0].narration.outro, 'only the last slide has it');
+
+    // Each account speaks its own outro; VIDEO_OUTRO still overrides it, and an empty outro leaves it out.
+    const lastText = async (options) => {
+      const before = calls.length;
+      await voice.narrate(slides, {publicDir: pub, ...options});
+      return calls.slice(before).filter((c) => /interactions$/.test(c.url)).map((c) => c.body.input[0].content[0].text).find((t) => t.startsWith('Last.'));
+    };
+    assert.strictEqual(await lastText({outro: 'Follow Food Lore for more.'}), 'Last. The end. Follow Food Lore for more.');
+    assert.strictEqual(await lastText({outro: ''}), 'Last. The end.');
+    // An account's own voice and delivery go into the request; without them, the defaults as before.
+    const before = calls.length;
+    await voice.narrate(slides, {publicDir: pub, voice: 'Puck', style: 'Upbeat tech-news host.'});
+    const own = calls.slice(before).filter((c) => /interactions$/.test(c.url));
+    assert.deepStrictEqual(own[0].body.generation_config.speech_config, [{voice: 'Puck'}]);
+    assert.strictEqual(own[0].body.input[0].content[0].annotations[0].style, 'Upbeat tech-news host.');
+    const mark = calls.length;
+    await voice.narrate(slides, {publicDir: pub});
+    assert.strictEqual(calls.slice(mark).filter((c) => /interactions$/.test(c.url)).length, 0, "WE, HUMANITY's takes are still cached: its voice and style did not change");
+    assert.ok(voice.VOICES.some((v) => v.name === 'Rami') && voice.VOICES.length > 20);
+
+    process.env.VIDEO_OUTRO = 'Thanks for watching.';
+    assert.strictEqual(await lastText({outro: 'Follow Food Lore for more.'}), 'Last. The end. Thanks for watching.');
+    delete process.env.VIDEO_OUTRO;
     assert.ok(fs.existsSync(path.join(pub, n1.audio.file)));
 
     // The split between heading and body is the pause nearest the expected point.
