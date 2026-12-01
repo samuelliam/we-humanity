@@ -48,20 +48,22 @@ async function run() {
     assert.strictEqual(speech.length, 2, 'one take per slide; the handle CTA is not spoken');
     const first = speech[0].body;
     assert.strictEqual(first.model, 'gemini-3.8-flash-tts');
-    assert.strictEqual(first.input[0].content[0].text, 'A bold idea. <short pause> It worked.', 'the approved words in one take, without highlight marks');
-    assert.strictEqual(speech[1].body.input[0].content[0].text, 'Last. <short pause> The end.', 'a handle CTA is not spoken');
+    assert.strictEqual(first.input[0].content[0].text, 'A bold idea. It worked.', 'the approved words in one take, without highlight marks');
+    assert.strictEqual(speech[1].body.input[0].content[0].text, 'Last. The end. Follow We, Humanity for more stories like this.', 'a handle CTA is not spoken');
     assert.strictEqual(first.input[0].content[0].annotations[0].type, 'speech_metadata');
     assert.match(first.input[0].content[0].annotations[0].style, /narrat/i, 'delivery goes in style, not in the text');
     assert.deepStrictEqual(first.generation_config.speech_config, [{voice: 'voice_rami01'}]);
     assert.deepStrictEqual(first.response_format, {type: 'audio'});
     assert.ok(calls.every((c) => c.key === 'test-key' && !c.url.includes('test-key')), 'the key travels in a header, never in the URL');
     const n1 = result.slides[0].narration;
-    assert.strictEqual(n1.heading.start, 0.3);
+    assert.strictEqual(n1.heading.start, 0.1);
     assert.ok(Math.abs(n1.audio.seconds - 1.5) < 0.1, `measured ${n1.audio.seconds}`);
     assert.ok(n1.body.start >= n1.heading.start + n1.heading.seconds, 'the body follows the heading');
-    assert.ok(Math.abs(n1.body.start + n1.body.seconds - (0.3 + n1.audio.seconds)) < 0.02, 'the body ends with the take');
+    assert.ok(Math.abs(n1.body.start + n1.body.seconds - (0.1 + n1.audio.seconds)) < 0.02, 'the body ends with the take');
     assert.ok(n1.minSeconds >= n1.audio.start + n1.audio.seconds);
     assert.ok(!result.slides[1].narration.cta);
+    assert.ok(result.slides[1].narration.outro, 'the last slide ends with the follow invitation');
+    assert.ok(!result.slides[0].narration.outro, 'only the last slide has it');
     assert.ok(fs.existsSync(path.join(pub, n1.audio.file)));
 
     // The split between heading and body is the pause nearest the expected point.

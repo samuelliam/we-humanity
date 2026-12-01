@@ -28,6 +28,9 @@ export const SAFE = {left: 100, right: 980, top: 250, bottom: 1570, railX: 900, 
 /** The standard places for the picture and the words. */
 export const CARD = {x: 100, y: 340, width: 880, height: 680} as const;
 export const TEXT = {x: 100, y: 1060, width: 790} as const;
+/** The opening picture: wider and taller than CARD, since the first frame decides whether people stay. Pair it with HERO_TEXT. */
+export const HERO = {x: 50, y: 340, width: 980, height: 820} as const;
+export const HERO_TEXT = {x: 100, y: 1190, width: 790} as const;
 
 export const SERIF = 'Georgia, "Times New Roman", serif';
 export const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';

@@ -7,14 +7,14 @@ const fs = require('fs');
 const path = require('path');
 const ig = require('./instagram-publisher');
 const tiktok = require('./tiktok-publisher');
-const {carouselApproval, readMeta, sourceHash, sha256} = require('./video/brief');
+const {readMeta, sameSource, sha256} = require('./video/brief');
 const {currentState, readState, writeState, videoPath} = require('./video/state');
 
 const inFlight = new Set();
 
 const MESSAGES = {
   no_video: 'There is no finished video for this story.',
-  story_changed: 'The story changed after this video was made. Approve the carousel and generate the video again.',
+  story_changed: 'The story copy changed after this video was made. Generate the video again.',
   not_approved: 'Approve this video in Studio first.',
   file_changed: 'The video file is missing or changed after approval. Generate it again.',
 };
@@ -24,7 +24,7 @@ function videoApproval(storyId, state = currentState(storyId)) {
   const no = (reason) => ({approved: false, reason, message: MESSAGES[reason]});
   if (state?.status !== 'ready' || !state.video?.sha256) return no('no_video');
   const meta = readMeta(storyId);
-  if (!carouselApproval(storyId, meta).approved || sourceHash(meta) !== state.sourceHash) return no('story_changed');
+  if (!sameSource(meta, state.sourceHash)) return no('story_changed');
   if (state.approved !== true || state.approvedSha256 !== state.video.sha256) return no('not_approved');
   return {approved: true, reason: null, message: null};
 }
@@ -45,18 +45,10 @@ function approveVideo(storyId) {
   return {approved: true, reason: null, message: null};
 }
 
-function caption(storyId, state) {
+/** The story's own caption. Image credits stay on screen in the video itself, so they are not repeated here. */
+function caption(storyId) {
   const meta = readMeta(storyId);
-  const credits = (state.credits || []).filter((c) => !c.aiGenerated).map((c) => c.credit);
-  const ai = [
-    ...((state.credits || []).some((c) => c.aiGenerated) ? ['Some images are AI illustrations.'] : []),
-    ...(state.narration ? ['Narration: AI voice.'] : []),
-  ];
-  const tail = [...(credits.length ? [`Image credits:\n${credits.join('\n')}`] : []), ...ai].join('\n\n');
-  const text = String(meta.instagramCaption || meta.title || 'WE, HUMANITY');
-  if (!tail) return text.slice(0, 2200);
-  // Credits are a licence condition, so it is the story text that gives way.
-  return `${text.slice(0, Math.max(0, 2198 - tail.length)).trimEnd()}\n\n${tail}`.slice(0, 2200);
+  return String(meta.instagramCaption || meta.title || 'WE, HUMANITY').slice(0, 2200);
 }
 
 async function postReel({storyId, state, data, mark}) {
@@ -123,7 +115,7 @@ async function postTikTokDraft({data, mark}) {
   return {id: init.data.publish_id, tiktokStatus: status};
 }
 
-async function publishVideo(storyId, platform, {again = false, confirmNotPosted = false} = {}) {
+async function publishVideo(storyId, platform, {again = false, confirmNotPosted = false, resend = false} = {}) {
   const post = {instagram: postReel, tiktok: postTikTokDraft}[platform];
   if (!post) throw new Error('Unknown platform');
   ig.loadDotEnv();
@@ -131,13 +123,17 @@ async function publishVideo(storyId, platform, {again = false, confirmNotPosted 
   if (inFlight.has(key)) return {ok: true, inProgress: true, storyId, platform};
   const state = currentState(storyId);
   const earlier = state?.publishes?.[platform];
-  if (earlier?.status === 'posted' && earlier.sha256 === state.video?.sha256) return {ok: true, alreadyPublished: true, storyId, platform, ...earlier};
+  const name = platform === 'tiktok' ? 'TikTok' : 'Instagram';
+  // Sending the same video again is allowed, but only on its own explicit yes.
+  if (earlier?.status === 'posted' && earlier.sha256 === state.video?.sha256 && !resend) {
+    return {ok: false, needsConfirmation: 'resend', alreadyPublished: true, storyId, platform, message: platform === 'tiktok' ? 'This video is already in your TikTok inbox. Send it again?' : `This Reel is already published${earlier.permalink ? ` (${earlier.permalink})` : ''}. Publish it again as a second, public post?`};
+  }
 
   const approval = videoApproval(storyId, state);
   if (!approval.approved) return {ok: false, approvalRequired: true, storyId, platform, reason: approval.reason, message: approval.message};
-  if (earlier?.status === 'posted' && !again) return {ok: false, needsConfirmation: 'again', storyId, platform, message: 'An earlier version of this video was already sent. Send the new one too?'};
+  if (earlier?.status === 'posted' && earlier.sha256 !== state.video?.sha256 && !again) return {ok: false, needsConfirmation: 'again', storyId, platform, message: 'An earlier version of this video was already sent. Send the new one too?'};
   if (['unknown', 'publishing'].includes(earlier?.status) && !confirmNotPosted) {
-    return {ok: false, needsConfirmation: 'confirmNotPosted', storyId, platform, message: `An earlier attempt may have reached ${platform === 'tiktok' ? 'TikTok' : 'Instagram'}. Check there first; send only if it is not there.`};
+    return {ok: false, needsConfirmation: 'confirmNotPosted', storyId, platform, message: `An earlier attempt may have reached ${name}. Check there first; send only if it is not there.`};
   }
   const data = readVideo(storyId, state);
   if (!data) return {ok: false, approvalRequired: true, storyId, platform, reason: 'file_changed', message: MESSAGES.file_changed};

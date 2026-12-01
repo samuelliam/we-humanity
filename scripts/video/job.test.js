@@ -43,7 +43,14 @@ async function run() {
     const {claudeUnavailable, agentEnv, OPENCODE_CONFIG} = load('video/agents');
     const {runJob} = load('video/job');
     const state = load('video/state');
-    const {sourceHash, creditShort, copyText} = load('video/brief');
+    const {sourceHash, creditShort, copyText, sameSource, storyReady, sha256: hash} = load('video/brief');
+    {
+      const m = {title: 'T', pillar: 'P', slides: [{slideIndex: 1, heading: 'H', body: 'B'}], approvedAt: '2026-01-02T00:00:00.000Z'};
+      assert.ok(sameSource(m, sourceHash(m)));
+      assert.ok(sameSource(m, hash(JSON.stringify(['T', 'P', m.slides, m.approvedAt]))), 'videos made before slides became optional stay valid');
+      assert.ok(!sameSource({...m, slides: [{slideIndex: 1, heading: 'X', body: 'B'}]}, sourceHash(m)));
+      assert.ok(storyReady(m) && !storyReady({title: 'T'}), 'a video needs slide copy, not an approval');
+    }
     const ig = load('instagram-publisher');
     const tiktok = load('tiktok-publisher');
     const pub = load('video-publisher');
@@ -181,10 +188,10 @@ async function run() {
     await fresh(); calls.length = 0;
     for (const p of ['instagram', 'tiktok']) assert.strictEqual((await ask(p, all)).reason, 'not_approved');
     assert.strictEqual(pub.approveVideo(id).approved, true);
-    slides('2026-01-03T00:00:00Z');
-    assert.strictEqual((await ask('instagram', all)).reason, 'story_changed', 're-styling the carousel voids the video');
-    slides(); meta({approvedAt: '2026-01-04T00:00:00.000Z'});
-    assert.strictEqual((await ask('instagram', all)).reason, 'story_changed', 're-approving voids the video');
+    meta({approved: false, approvedAt: ''});
+    assert.strictEqual(pub.videoApproval(id).approved, true, 'the carousel needs no approval for its video');
+    meta({approvedAt: '2026-01-04T00:00:00.000Z'});
+    assert.strictEqual(pub.videoApproval(id).approved, true, 'approving the carousel later keeps the video');
     meta({renderedSlides: [{slideIndex: 1, heading: 'New', body: 'B'}]});
     assert.strictEqual((await ask('instagram', all)).reason, 'story_changed', 'new copy voids the video');
     meta();
@@ -220,8 +227,11 @@ async function run() {
     const [first, second] = await Promise.all([ask('instagram'), ask('instagram')]);
     assert.strictEqual(first.permalink, 'https://ig.test/r');
     assert.strictEqual(second.inProgress, true, 'a double click posts once');
-    assert.strictEqual((await ask('instagram', all)).alreadyPublished, true, 'the same video is never posted twice');
+    const repeat = await ask('instagram', all);
+    assert.strictEqual(repeat.needsConfirmation, 'resend', 'the same video is posted again only on its own yes');
     assert.strictEqual(publishCalls(), 1);
+    assert.strictEqual((await ask('instagram', {resend: true})).status, 'posted', 'resending works once confirmed');
+    assert.strictEqual(publishCalls(), 2);
     assert.strictEqual(uploads, deletes, 'the temporary upload is removed');
 
     // A new version of an already posted video needs a second yes.
@@ -290,10 +300,10 @@ async function run() {
     await assert.rejects(ask('tiktok'), /no scope/);
     assert.strictEqual(state.readState(id).publishes.tiktok.status, 'failed');
 
-    // Captions keep the licence credits even when the story text is long.
+    // The caption is the story text only: no credit list or AI notes, within Instagram's limit.
     meta({instagramCaption: 'x'.repeat(4000)});
-    const text = pub.caption(id, {credits: [{aiGenerated: false, credit: 'CREDIT LINE'}, {aiGenerated: true}]});
-    assert.ok(text.length <= 2200 && text.includes('CREDIT LINE') && text.includes('AI illustrations'));
+    const text = pub.caption(id, {credits: [{aiGenerated: false, credit: 'CREDIT LINE'}, {aiGenerated: true}], narration: {}});
+    assert.ok(text.length === 2200 && !/CREDIT LINE|AI illustrations|AI voice/.test(text));
     console.log('Video job, fallback and publishing checks passed.');
   } finally {
     global.fetch = saved.fetch;

@@ -31,9 +31,21 @@ function carouselApproval(storyId, meta = readMeta(storyId)) {
 /** Copy as last rendered by WF4; `meta.slides` keeps the first render's copy, so it can be out of date. */
 const storyCopy = (meta) => (Array.isArray(meta.renderedSlides) && meta.renderedSlides.length ? meta.renderedSlides : meta.slides) || [];
 
-/** Identifies the approved story a video was made from. Re-approving or changing the copy changes it. */
+/** Identifies the story copy a video was made from. Changing the copy changes it; approving the carousel does not. */
 function sourceHash(meta) {
-  return sha256(JSON.stringify([meta.title || '', meta.pillar || '', storyCopy(meta), meta.approvedAt || '']));
+  return sha256(JSON.stringify(['v2', meta.title || '', meta.pillar || '', storyCopy(meta)]));
+}
+
+/** Whether a video's stored hash still matches the story. Videos made before slides became optional also hashed the carousel approval time. */
+function sameSource(meta, hash) {
+  if (!hash) return false;
+  if (hash === sourceHash(meta)) return true;
+  return hash === sha256(JSON.stringify([meta.title || '', meta.pillar || '', storyCopy(meta), meta.approvedAt || '']));
+}
+
+/** A video needs the story's slide copy (WF4 has run); approving the carousel itself is optional. */
+function storyReady(meta) {
+  return storyCopy(meta).some((s) => s && s.heading && s.body);
 }
 
 function creditShort(asset) {
@@ -60,8 +72,7 @@ async function loadManifest(storyId) {
 /** Builds the brief and downloads the story's images into `publicDir`, plus small previews for the agent. */
 async function prepareBrief(storyId, {publicDir, previewDir}) {
   const meta = readMeta(storyId);
-  const approval = carouselApproval(storyId, meta);
-  if (!approval.approved) throw new Error('Approve this story in Studio before making its video.');
+  if (!storyReady(meta)) throw new Error('This story has no slide copy yet; run its carousel step first.');
   const copy = storyCopy(meta);
   let loaded;
   try { loaded = await loadManifest(storyId); } catch (err) {
@@ -97,4 +108,4 @@ async function prepareBrief(storyId, {publicDir, previewDir}) {
   return {brief: {version: 1, storyId, title: clean(meta.title, 200), pillar: clean(meta.pillar, 60) || 'Form and function', slides}, sourceHash: sourceHash(meta)};
 }
 
-module.exports = {prepareBrief, carouselApproval, sourceHash, storyCopy, readMeta, creditShort, copyText, sha256};
+module.exports = {prepareBrief, carouselApproval, sourceHash, sameSource, storyReady, storyCopy, readMeta, creditShort, copyText, sha256};

@@ -1,5 +1,5 @@
 import React from 'react';
-import {CARD, Copy, COLORS, Label, mix, Panel, Photo, presence, ramp, Stat, TEXT, useNarration, useSeconds} from './kit';
+import {CARD, Copy, COLORS, HERO, HERO_TEXT, Label, mix, Panel, Photo, presence, ramp, Stat, TEXT, useNarration, useSeconds} from './kit';
 import type {Chapter} from './kit';
 
 const TURN = 3.2;
@@ -11,8 +11,8 @@ const Words: React.FC<{slide: number; size?: number; end: number}> = ({slide, si
   const turn = useTurn(slide);
   return (
     <>
-      <Copy slide={slide} field="heading" size={size} at={0.15} until={turn} {...TEXT} />
-      <Copy slide={slide} field="body" at={turn} until={end} {...TEXT} />
+      <Copy slide={slide} field="heading" size={size} at={slide === 1 ? 0 : 0.15} until={turn} {...(slide === 1 ? HERO_TEXT : TEXT)} />
+      <Copy slide={slide} field="body" at={turn} until={end} {...(slide === 1 ? HERO_TEXT : TEXT)} />
     </>
   );
 };
@@ -21,13 +21,13 @@ const Cover: React.FC = () => (
   <>
     <Photo
       slide={1}
-      {...CARD}
+      {...HERO}
       camera={[
         {at: 0, x: 0.5, y: 0.36, zoom: 1},
         {at: 14.2, x: 0.49, y: 0.42, zoom: 1.75},
       ]}
     />
-    <Words slide={1} end={14.4} />
+    <Words slide={1} end={13.7} />
   </>
 );
 
@@ -85,7 +85,7 @@ const DeepPlots: React.FC = () => {
         One narrow plot
       </Label>
     </Panel>
-    <Words slide={2} end={16.4} />
+    <Words slide={2} end={15.7} />
   </>
   );
 };
@@ -145,7 +145,7 @@ const Chimney: React.FC = () => (
         Cooler street air
       </Label>
     </Panel>
-    <Words slide={3} end={13.8} />
+    <Words slide={3} end={13.1} />
   </>
 );
 
@@ -176,7 +176,7 @@ const Courtyard: React.FC = () => (
     >
       <Rain />
     </Photo>
-    <Words slide={4} end={14.4} />
+    <Words slide={4} end={13.8} />
   </>
 );
 
@@ -197,9 +197,9 @@ const Closing: React.FC = () => (
 );
 
 export const chapters: Chapter[] = [
-  {slide: 1, seconds: 14.6, Component: Cover},
-  {slide: 2, seconds: 16.6, Component: DeepPlots},
-  {slide: 3, seconds: 14, Component: Chimney},
-  {slide: 4, seconds: 14.6, Component: Courtyard},
-  {slide: 5, seconds: 13.5, Component: Closing},
+  {slide: 1, seconds: 13.8, Component: Cover},
+  {slide: 2, seconds: 15.8, Component: DeepPlots},
+  {slide: 3, seconds: 13.2, Component: Chimney},
+  {slide: 4, seconds: 13.9, Component: Courtyard},
+  {slide: 5, seconds: 12.4, Component: Closing},
 ];

@@ -14,6 +14,11 @@ const FPS = 30;
 const MIN_SECONDS = 25;
 const MAX_SECONDS = 90;
 const MAX_CHAPTER_SECONDS = 20;
+/** Silence allowed after a chapter's narration (the last chapter may hold its call to action longer). */
+const MAX_SLACK = 0.3;
+const MAX_LAST_SLACK = 0.4;
+/** The opening picture must cover at least this share of the screen (HERO does; CARD does not). */
+const HOOK_AREA = 0.36;
 const MAX_SOURCE_BYTES = 60 * 1024;
 const WORDS_PER_SECOND = 5.5;
 const QA_STEP = 15;
@@ -170,6 +175,8 @@ function checkSource(source, {slideCount, projectDir, minSeconds = {}} = {}) {
       for (const r of rows) {
         if (r.seconds < 3 || r.seconds > MAX_CHAPTER_SECONDS) errors.push(`Chapter ${r.slide} lasts ${r.seconds}s; keep each between 3 and ${MAX_CHAPTER_SECONDS} seconds.`);
         if (minSeconds[r.slide] && r.seconds < minSeconds[r.slide]) errors.push(`Chapter ${r.slide} lasts ${r.seconds}s but its narration needs at least ${minSeconds[r.slide]}s (narration.minSeconds).`);
+        const slack = r.slide === rows.length ? MAX_LAST_SLACK : MAX_SLACK;
+        if (minSeconds[r.slide] && r.seconds > minSeconds[r.slide] + slack + 1e-9) errors.push(`Chapter ${r.slide} lasts ${r.seconds}s but its narration ends at ${minSeconds[r.slide]}s; silence loses viewers, so make it at most ${Math.round((minSeconds[r.slide] + slack) * 10) / 10}s.`);
       }
       const total = rows.reduce((sum, r) => sum + r.seconds, 0);
       if (total < MIN_SECONDS || total > MAX_SECONDS) errors.push(`The video lasts ${total.toFixed(1)}s; it must be ${MIN_SECONDS}–${MAX_SECONDS}s.`);
@@ -216,6 +223,14 @@ function checkQa(frames, brief, chapterFrames) {
   const labels = new Set();
   const stats = new Set();
 
+  // The first frame decides whether people stop scrolling, and is often the thumbnail.
+  const first = frames.find((f) => f.frame === 0);
+  if (first) {
+    const ready = (kinds) => first.items.some((i) => kinds.includes(i.kind) && i.opacity >= 0.9);
+    if (!first.items.some((i) => i.kind === 'copy' && i.ref === 's1.heading' && i.opacity >= 0.9)) add('hook', 0, 'the slide 1 heading must be fully on screen from the very first frame (at={0}, no entrance).');
+    if (!ready(['photo', 'panel'])) add('hook image', 0, 'a photo or drawing must be fully on screen from the very first frame (at={0}).');
+    else if (!first.items.some((i) => ['photo', 'panel'].includes(i.kind) && i.opacity >= 0.9 && i.w * i.h >= HOOK_AREA * 1080 * 1920)) add('hook size', 0, 'the opening picture is too small to stop the scroll; use {...HERO} for it and {...HERO_TEXT} for the slide 1 words.');
+  }
   for (const {frame, items, stray} of frames) {
     const nearCut = bounds.some((b) => Math.abs(frame - b) <= 12);
     for (const text of stray) add(`stray ${text}`, frame, `"${text}" is on screen outside Copy, Stat and Label.`);

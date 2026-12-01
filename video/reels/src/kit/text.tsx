@@ -58,7 +58,7 @@ export const Copy: React.FC<CopyProps> = ({slide, field, size, at = 0, until, co
       }}
     >
       {words.map((pieces, i) => {
-        const p = ramp(t, at + i * 0.045, at + i * 0.045 + 0.35);
+        const p = at <= 0 ? 1 : ramp(t, at + i * 0.045, at + i * 0.045 + 0.35);
         return (
           <React.Fragment key={i}>
             <span

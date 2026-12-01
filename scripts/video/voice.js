@@ -12,9 +12,10 @@ const {RENDERS_DIR} = require('./state');
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 const FFMPEG = process.env.FFMPEG_BIN || '/opt/homebrew/bin/ffmpeg';
 const FFPROBE = process.env.FFPROBE_BIN || '/opt/homebrew/bin/ffprobe';
-const STYLE = 'Narration for a short documentary. A warm, curious storyteller talking to one person, not an announcer: natural conversational rhythm at a steady pace, varied intonation that follows the meaning, light emphasis on the key words, soft natural breaths, and a relaxed beat between ideas. Sounds like a real person who finds this fascinating.';
-const LEAD_IN = 0.3;
-const TAIL = 0.5;
+const STYLE = 'Narration for a short documentary. A warm, curious storyteller talking to one person, not an announcer: natural conversational rhythm at a brisk, lively pace with no long pauses, varied intonation that follows the meaning, light emphasis on the key words, soft natural breaths, and only a short beat between ideas. Sounds like a real person who finds this fascinating.';
+// Kept short: the pause between chapters is TAIL + the chapter's slack + the next LEAD_IN.
+const LEAD_IN = 0.1;
+const TAIL = 0.15;
 const PREBUILT = new Set(['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat']);
 
 const settings = () => ({
@@ -24,6 +25,14 @@ const settings = () => ({
   model: process.env.VIDEO_TTS_MODEL || 'gemini-3.8-flash-tts',
 });
 const cacheDir = () => path.join(RENDERS_DIR, '.voice-cache');
+/** Spoken at the end of the last slide; VIDEO_OUTRO overrides it, VIDEO_OUTRO=off leaves it out. */
+const DEFAULT_OUTRO = 'Follow We, Humanity for more stories like this.';
+const outroText = () => {
+  const value = process.env.VIDEO_OUTRO;
+  if (value === undefined || value.trim() === '') return DEFAULT_OUTRO;
+  return /^(off|none|false|0)$/i.test(value.trim()) ? '' : value.trim();
+};
+
 const spoken = (text) => String(text || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
 /** Teaser openers ("Discover how …") sound like an advert when read aloud; the narrator starts at the substance. */
 const withoutTeaser = (text) => text.replace(/^(?:discover|see|learn|find out|explore|uncover|find out) how\s+(\S)/i, (_, first) => first.toUpperCase());
@@ -200,10 +209,14 @@ async function narrate(slides, {publicDir, onClip = () => undefined, onWait = ()
   fs.mkdirSync(cacheDir(), {recursive: true});
   const out = [];
   let made = 0;
+  const last = slides.length ? Math.max(...slides.map((s) => s.index)) : 0;
   for (const slide of slides) {
-    const parts = [['heading', spoken(slide.heading)], ['body', withoutTeaser(spoken(slide.body))], ['cta', speakableCta(slide.cta)]].filter(([, text]) => text);
+    const cta = speakableCta(slide.cta);
+    // The last slide ends by inviting viewers to follow, unless its spoken CTA already does.
+    const outro = slide.index === last && !/\bfollow\b/i.test(cta) ? outroText() : '';
+    const parts = [['heading', spoken(slide.heading)], ['body', withoutTeaser(spoken(slide.body))], ['cta', cta], ['outro', outro]].filter(([, text]) => text);
     // A sentence end plus a pause tag gives the turn a natural beat without changing the words.
-    const text = parts.map(([, t]) => (/[.!?]$/.test(t) ? t : `${t}.`)).join(' <short pause> ');
+    const text = parts.map(([, t]) => (/[.!?]$/.test(t) ? t : `${t}.`)).join(' ');
     const hash = crypto.createHash('sha256').update(JSON.stringify([2, text, voiceId, config.model, STYLE])).digest('hex').slice(0, 32);
     const cached = path.join(cacheDir(), `${hash}.wav`);
     if (!fs.existsSync(cached)) {
@@ -228,4 +241,4 @@ async function narrate(slides, {publicDir, onClip = () => undefined, onWait = ()
   return {voice: config.voice, voiceId, model: config.model, newClips: made, slides: out};
 }
 
-module.exports = {narrate, resolveVoice, findAudio, toWav, speakableCta, spoken, settings, retryAfter, timing, splitPoints, withoutTeaser, STYLE};
+module.exports = {DEFAULT_OUTRO, narrate, resolveVoice, findAudio, toWav, speakableCta, spoken, settings, retryAfter, timing, splitPoints, withoutTeaser, STYLE};

@@ -15,7 +15,7 @@ export const useNarration = (index: number) => {
   const narration = useSlide(index).narration;
   if (!narration) return null;
   const clip = (c?: {start: number; seconds: number}) => (c ? {start: c.start, end: c.start + c.seconds} : null);
-  return {heading: clip(narration.heading), body: clip(narration.body), cta: clip(narration.cta), minSeconds: narration.minSeconds};
+  return {heading: clip(narration.heading), body: clip(narration.body), cta: clip(narration.cta), outro: clip(narration.outro), minSeconds: narration.minSeconds};
 };
 
 export const useSlide = (index: number): BriefSlide => {

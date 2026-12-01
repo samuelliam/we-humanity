@@ -64,7 +64,8 @@ export const Photo: React.FC<PhotoProps> = ({
         data-wh="credit"
         data-wh-ref={`s${slide}`}
         style={{
-          position: 'absolute', left: 18, bottom: 18, padding: '7px 14px', borderRadius: 18,
+          // Kept inside the safe area, where tall phones do not crop it, even on a photo wider than CARD.
+          position: 'absolute', left: Math.max(18, 100 - x), bottom: 18, padding: '7px 14px', borderRadius: 18,
           background: 'rgba(23,23,20,0.72)', color: COLORS.white, fontFamily: SANS, fontSize: 24, fontWeight: 500,
         }}
       >

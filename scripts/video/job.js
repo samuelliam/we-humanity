@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 const {loadDotEnv} = require('../instagram-publisher');
 const {checkSource, checkQa, REELS_DIR} = require('./check');
-const {prepareBrief, sourceHash, readMeta, carouselApproval, sha256} = require('./brief');
+const {prepareBrief, readMeta, sameSource, sha256} = require('./brief');
 const {runClaude, runOpenCode} = require('./agents');
 const {renderWithRetry, isCrash, probe, poster} = require('./render');
 const {narrate} = require('./voice');
@@ -155,7 +155,7 @@ async function runJob(storyId, jobId, deps = {}) {
     }
     // The story may have been re-approved or re-styled while the video was being made.
     const meta = readMeta(storyId);
-    if (!deps.prepareBrief && (!carouselApproval(storyId, meta).approved || sourceHash(meta) !== source)) throw new Error('The story changed while its video was being made. Approve it and generate again.');
+    if (!deps.prepareBrief && !sameSource(meta, source)) throw new Error('The story copy changed while its video was being made. Generate it again.');
     const data = fs.readFileSync(rendered);
     fs.copyFileSync(rendered, `${videoPath(storyId)}.tmp`);
     fs.renameSync(`${videoPath(storyId)}.tmp`, videoPath(storyId));

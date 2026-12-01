@@ -25,7 +25,7 @@ const {
 const { getTikTokAuthUrl, exchangeTikTokCode, readTikTokToken, publishStoryToTikTok } = require('../scripts/tiktok-publisher');
 
 const videoState = require('../scripts/video/state');
-const { carouselApproval, readMeta: readVideoMeta, sourceHash: videoSourceHash } = require('../scripts/video/brief');
+const { carouselApproval, storyReady, readMeta: readVideoMeta, sourceHash: videoSourceHash } = require('../scripts/video/brief');
 const { publishVideo, approveVideo, videoApproval, isPublishing, caption: videoCaption } = require('../scripts/video-publisher');
 const { isCrash } = require('../scripts/video/render');
 
@@ -1002,7 +1002,8 @@ function getVideoStatus(storyId) {
     status: state?.status || 'none',
     ...shown,
     carouselApproved: carousel.approved,
-    canGenerate: carousel.approved && !busyWith && !isPublishing(storyId),
+    storyReady: storyReady(meta),
+    canGenerate: storyReady(meta) && !busyWith && !isPublishing(storyId),
     canRetryRender: canReuseScene(state, storyId),
     busyWith: busyWith && busyWith !== storyId ? busyWith : null,
     stale: approval?.reason === 'story_changed',
@@ -1022,7 +1023,7 @@ function canReuseScene(state, storyId) {
 }
 
 function startVideo(storyId) {
-  if (!carouselApproval(storyId).approved) return { status: 409, error: 'Approve this story before making its video.' };
+  if (!storyReady(readVideoMeta(storyId))) return { status: 409, error: 'This story has no slide copy yet; run its carousel step first.' };
   const busy = videoState.runningJob();
   if (busy) return { status: 409, error: busy === storyId ? 'This video is already being made.' : 'Another video is being made. Try again when it finishes.' };
   if (isPublishing(storyId)) return { status: 409, error: 'This video is being sent. Wait for that to finish.' };
@@ -1103,13 +1104,14 @@ function triggerPipeline(options = {}) {
 
   const subject = String(options.subject || '').trim();
   const subTheme = String(options.subTheme || '').trim();
-  const hasCustomOptions = Boolean(subject || subTheme);
+  const era = String(options.era || '').trim().slice(0, 80);
+  const hasCustomOptions = Boolean(subject || subTheme || era);
   const performanceContext = buildPerformanceResearchContext();
   const hasStudioOptions = hasCustomOptions || Boolean(performanceContext);
   const optionsFile = path.join(ROOT_DIR, '.studio-run-options.json');
 
   if (hasStudioOptions) {
-    fs.writeFileSync(optionsFile, JSON.stringify({ subject, subTheme, performanceContext }), 'utf8');
+    fs.writeFileSync(optionsFile, JSON.stringify({ subject, subTheme, era, performanceContext }), 'utf8');
   } else {
     try { fs.unlinkSync(optionsFile); } catch {}
   }
@@ -1711,7 +1713,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (action === 'publish-instagram' || action === 'publish-tiktok') {
       try {
-        const result = await publishVideo(storyId, action.slice('publish-'.length), { again: body.again === true, confirmNotPosted: body.confirmNotPosted === true });
+        const result = await publishVideo(storyId, action.slice('publish-'.length), { again: body.again === true, confirmNotPosted: body.confirmNotPosted === true, resend: body.resend === true });
         return sendJson(res, result.ok ? 200 : 409, result);
       } catch (err) {
         return sendJson(res, 502, { error: err.message || 'Sending the video failed' });

@@ -26,7 +26,10 @@ export type BriefSlide = {
   narration?: {
     /** One take for the whole slide. Older briefs have a file per part instead. */
     audio?: NarrationClip;
-    heading?: NarrationPart; body?: NarrationPart; cta?: NarrationPart; minSeconds: number;
+    heading?: NarrationPart; body?: NarrationPart; cta?: NarrationPart;
+    /** The spoken invitation to follow, at the end of the last slide. */
+    outro?: NarrationPart;
+    minSeconds: number;
   };
 };
 

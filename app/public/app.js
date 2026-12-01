@@ -936,6 +936,7 @@ function renderSelectedStory() {
 
 const subthemeSelectEl = document.getElementById('subtheme-select');
 const customSubjectInputEl = document.getElementById('custom-subject-input');
+const eraSelectEl = document.getElementById('era-select');
 const rerenderBtn = document.getElementById('rerender-btn');
 const stopPipelineBtn = document.getElementById('stop-pipeline-btn');
 const approveStoryBtn = document.getElementById('approve-story-btn');
@@ -950,6 +951,7 @@ async function triggerPipeline() {
   runPipelineBtn.textContent = 'Starting…';
   const payload = {
     subTheme: subthemeSelectEl ? subthemeSelectEl.value : '',
+    era: eraSelectEl ? eraSelectEl.value : '',
     subject: customSubjectInputEl ? customSubjectInputEl.value.trim() : '',
   };
   try {
@@ -1268,7 +1270,7 @@ function renderVideo(v) {
   const running = v.status === 'running';
   const cost = (v.attempts || []).reduce((sum, a) => sum + (a.costUsd || 0), 0);
   const messages = {
-    none: v.carouselApproved ? 'No video yet.' : 'Approve the carousel first, then generate its video.',
+    none: v.storyReady ? 'No video yet.' : 'This story has no slide copy yet; run its carousel step first.',
     running: `${v.stage || 'Working'}…`,
     failed: `Not made: ${v.error || 'unknown problem'}`,
     stopped: 'Stopped.',
@@ -1315,9 +1317,9 @@ function renderVideo(v) {
     const record = v.publishes?.[platform];
     const same = record?.status === 'posted' && record.sha256 === v.video?.sha256;
     videoEls[key].hidden = !usable;
-    videoEls[key].disabled = videoBusy || !v.approved || same;
-    videoEls[key].textContent = same ? videoSent(record, sent) : label;
-    videoEls[key].title = v.approved ? '' : 'Approve the video first';
+    videoEls[key].disabled = videoBusy || !v.approved;
+    videoEls[key].textContent = same ? `${videoSent(record, sent)} · Send again` : label;
+    videoEls[key].title = v.approved ? (same ? 'Already sent; click to send it again' : '') : 'Approve the video first';
   }
 
   videoEls.review.hidden = !ready;
@@ -1404,8 +1406,10 @@ function onVideoClick(key, before, action, done) {
 onVideoClick('generate-btn', () => videoEls['generate-btn'].textContent !== 'Generate Again' || confirm('Make a new video? It replaces the current one and needs approving again.'), '', () => 'Started. This usually takes several minutes; you can leave this page.');
 onVideoClick('stop-btn', null, 'stop', () => 'Stopping…');
 onVideoClick('approve-btn', null, 'approve', () => 'Approved.');
-onVideoClick('tt-btn', () => confirm('Send this video to your TikTok inbox as a draft? Copy the caption below and paste it when you post.'), 'publish-tiktok', () => 'Sent. Open TikTok on your phone to finish the draft.');
-onVideoClick('ig-btn', () => confirm('Publish this Reel to @by.wehumanity now? It is public straight away and has no music.'), 'publish-instagram', (d) => (d.permalink ? `Published: ${d.permalink}` : 'Published.'));
+// "Send again" skips this first question; Studio's own resend question follows instead.
+const resending = (key) => videoEls[key].textContent.endsWith('Send again');
+onVideoClick('tt-btn', () => resending('tt-btn') || confirm('Send this video to your TikTok inbox as a draft? Copy the caption below and paste it when you post.'), 'publish-tiktok', () => 'Sent. Open TikTok on your phone to finish the draft.');
+onVideoClick('ig-btn', () => resending('ig-btn') || confirm('Publish this Reel to @by.wehumanity now? It is public straight away and has no music.'), 'publish-instagram', (d) => (d.permalink ? `Published: ${d.permalink}` : 'Published.'));
 
 if (stopPipelineBtn) {
   stopPipelineBtn.addEventListener('click', stopPipeline);
