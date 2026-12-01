@@ -1557,6 +1557,7 @@ async function loadChannels() {
     channelSelectEl.replaceChildren(...channelProfiles.map((c) => new Option(c.name, c.id)));
     channelSelectEl.add(new Option('＋ Add account…', '__add'));
     channelSelectEl.add(new Option('Logo…', '__logo'));
+    channelSelectEl.add(new Option('Brand guide…', '__brand'));
     channelSelectEl.add(new Option('Account settings…', '__settings'));
     channelSelectEl.value = currentChannel;
     applyChannel();
@@ -1565,9 +1566,11 @@ async function loadChannels() {
 
 channelSelectEl?.addEventListener('change', () => {
   const choice = channelSelectEl.value;
-  if (choice === '__add' || choice === '__settings' || choice === '__logo') {
+  if (choice === '__add' || choice === '__settings' || choice === '__logo' || choice === '__brand') {
     channelSelectEl.value = currentChannel;
-    if (choice === '__logo') openLogoDialog(); else openWizard(choice === '__settings' ? currentProfile() : null);
+    if (choice === '__logo') openLogoDialog();
+    else if (choice === '__brand') openBrandDialog();
+    else openWizard(choice === '__settings' ? currentProfile() : null);
     return;
   }
   currentChannel = choice;
@@ -1793,6 +1796,159 @@ wz('wz-save').addEventListener('click', async () => {
   } finally {
     button.disabled = false;
   }
+});
+
+// ---- Brand guide (its own window: Brand guide… in the account picker)
+const brandDialogEl = document.getElementById('brand-dialog');
+const bd = (id) => document.getElementById(id);
+let brandOptions = null;
+let brandProfile = null;
+
+async function loadBrandOptions() {
+  if (brandOptions) return brandOptions;
+  brandOptions = await wizardFetch('/api/brand/options');
+  bd('brand-colors').replaceChildren(...brandOptions.roles.map((role) => {
+    const row = document.createElement('label');
+    row.className = 'brand-color';
+    const swatch = document.createElement('input');
+    swatch.type = 'color';
+    swatch.id = `brand-c-${role.key}`;
+    const hex = document.createElement('input');
+    hex.id = `brand-h-${role.key}`;
+    hex.maxLength = 7;
+    hex.spellcheck = false;
+    const text = document.createElement('span');
+    text.innerHTML = '<strong></strong><small></small>';
+    text.querySelector('strong').textContent = role.label;
+    text.querySelector('small').textContent = role.hint;
+    swatch.addEventListener('input', () => { hex.value = swatch.value.toUpperCase(); renderBrandPreview(); });
+    hex.addEventListener('input', () => { if (/^#[0-9a-f]{6}$/i.test(hex.value)) { swatch.value = hex.value; renderBrandPreview(); } });
+    row.append(swatch, hex, text);
+    return row;
+  }));
+  for (const id of ['brand-heading-font', 'brand-body-font']) {
+    bd(id).replaceChildren(...brandOptions.fonts.map((f) => { const o = new Option(`${f.name} (${f.kind})`, f.name); o.style.fontFamily = f.stack; return o; }));
+    bd(id).addEventListener('change', renderBrandPreview);
+  }
+  return brandOptions;
+}
+
+function fillBrandForm(b) {
+  for (const role of brandOptions.roles) {
+    const value = (b.colors?.[role.key] || '#888888').toUpperCase();
+    bd(`brand-c-${role.key}`).value = value;
+    bd(`brand-h-${role.key}`).value = value;
+  }
+  bd('brand-heading-font').value = b.headingFont || 'Georgia';
+  bd('brand-body-font').value = b.bodyFont || 'Helvetica Neue';
+  bd('brand-tone').value = (b.tone || []).join(', ');
+  bd('brand-dos').value = (b.dos || []).join('\n');
+  bd('brand-donts').value = (b.donts || []).join('\n');
+  renderBrandPreview();
+}
+
+function readBrandForm() {
+  return {
+    colors: Object.fromEntries(brandOptions.roles.map((r) => [r.key, bd(`brand-h-${r.key}`).value.trim()])),
+    headingFont: bd('brand-heading-font').value, bodyFont: bd('brand-body-font').value,
+    tone: bd('brand-tone').value.split(',').map((t) => t.trim()).filter(Boolean),
+    dos: bd('brand-dos').value.split('\n').map((t) => t.trim()).filter(Boolean),
+    donts: bd('brand-donts').value.split('\n').map((t) => t.trim()).filter(Boolean),
+  };
+}
+
+const fontOf = (name) => brandOptions.fonts.find((f) => f.name === name)?.stack || 'serif';
+
+function renderBrandPreview() {
+  if (!brandOptions || !brandProfile) return;
+  const b = readBrandForm();
+  const c = b.colors;
+  const preview = document.querySelector('.brand-preview');
+  for (const [key, value] of Object.entries(c)) preview.style.setProperty(`--b-${key}`, value);
+  preview.style.setProperty('--b-heading', fontOf(b.headingFont));
+  preview.style.setProperty('--b-body', fontOf(b.bodyFont));
+  const category = (brandProfile.pillars?.[0] || '').toUpperCase();
+  document.querySelector('.bp-cover-label').textContent = `${category} · ${brandProfile.name.toUpperCase()}`;
+  document.querySelector('.bp-card-handle').textContent = `@${brandProfile.handle}`;
+  document.querySelector('.bp-video-name').textContent = brandProfile.name.toUpperCase();
+}
+
+async function openBrandDialog() {
+  brandProfile = currentProfile();
+  if (!brandProfile) return;
+  bd('brand-title').textContent = `${brandProfile.name}: brand guide`;
+  bd('brand-msg').textContent = brandProfile.brand ? '' : 'No guide yet: this shows WE, HUMANITY\'s look as a start. Draft one with AI or edit it.';
+  bd('brand-msg').classList.remove('is-error');
+  await loadBrandOptions();
+  fillBrandForm(brandProfile.brand || brandOptions.weHumanityLook);
+  brandDialogEl.showModal();
+}
+
+bd('brand-close').addEventListener('click', () => brandDialogEl.close());
+bd('brand-from-wh').addEventListener('click', () => fillBrandForm(brandOptions.weHumanityLook));
+bd('brand-tone').addEventListener('input', renderBrandPreview);
+
+bd('brand-draft').addEventListener('click', async () => {
+  const button = bd('brand-draft');
+  button.disabled = true;
+  bd('brand-msg').classList.remove('is-error');
+  bd('brand-msg').textContent = brandProfile.logo ? 'Drafting a guide from the account and its logo…' : 'Drafting a guide from the account…';
+  try {
+    fillBrandForm(await wizardFetch(`/api/channels/${encodeURIComponent(brandProfile.id)}/brand/draft`, { method: 'POST', body: '{}' }));
+    bd('brand-msg').textContent = 'Draft ready. Adjust anything, then save.';
+  } catch (err) {
+    bd('brand-msg').textContent = err.message;
+    bd('brand-msg').classList.add('is-error');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+bd('brand-save').addEventListener('click', async () => {
+  const button = bd('brand-save');
+  button.disabled = true;
+  bd('brand-msg').classList.remove('is-error');
+  try {
+    const saved = await wizardFetch(`/api/channels/${encodeURIComponent(brandProfile.id)}/brand`, { method: 'PUT', body: JSON.stringify(readBrandForm()) });
+    brandProfile = { ...brandProfile, brand: saved };
+    await loadChannels();
+    bd('brand-msg').textContent = 'Saved. New carousels and videos for this account use it.';
+  } catch (err) {
+    bd('brand-msg').textContent = err.message;
+    bd('brand-msg').classList.add('is-error');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+/** A one-page brand guide to keep or share: logo, colours, fonts, tone and rules. */
+bd('brand-download').addEventListener('click', async () => {
+  const b = readBrandForm();
+  const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  let logo = '';
+  if (brandProfile.logo) {
+    const blob = await fetch(`/api/channels/${encodeURIComponent(brandProfile.id)}/logo`).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+    if (blob) logo = await new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(blob); });
+  }
+  const swatches = brandOptions.roles.map((r) => `<div class="sw"><div class="chip" style="background:${b.colors[r.key]}"></div><strong>${esc(r.label)}</strong><code>${esc(b.colors[r.key])}</code><small>${esc(r.hint)}</small></div>`).join('');
+  const list = (items) => (items.length ? `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '<p>—</p>');
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(brandProfile.name)} brand guide</title><style>
+body{margin:0;font-family:${fontOf(b.bodyFont)};color:${b.colors.text};background:${b.colors.light};line-height:1.5}
+main{max-width:860px;margin:0 auto;padding:48px 28px}h1,h2{font-family:${fontOf(b.headingFont)};margin:0 0 12px}h1{font-size:44px}h2{font-size:24px;margin-top:40px}
+.top{display:flex;gap:24px;align-items:center}.top img{width:120px;height:120px;border-radius:50%;object-fit:cover}.muted{color:${b.colors.muted}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:16px}.sw{display:grid;gap:4px}.chip{height:72px;border-radius:12px;border:1px solid rgba(0,0,0,.12)}
+code{font-size:14px}small{color:${b.colors.muted}}.type{padding:20px;border-radius:12px;background:${b.colors.dark};color:${b.colors.light}}
+.type .h{font-family:${fontOf(b.headingFont)};font-size:34px}.type .acc{color:${b.colors.accent};font-weight:700}
+</style></head><body><main><div class="top">${logo ? `<img src="${logo}" alt="">` : ''}<div><h1>${esc(brandProfile.name)}</h1><p class="muted">@${esc(brandProfile.handle)} · ${esc(brandProfile.description || '')}</p></div></div>
+<h2>Colours</h2><div class="grid">${swatches}</div>
+<h2>Type</h2><div class="type"><div class="h">${esc(b.headingFont)}: headings</div><p>${esc(b.bodyFont)}: body text, with <span class="acc">accent highlights</span>.</p></div>
+<h2>Tone</h2><p>${esc(b.tone.join(', ') || '—')}</p><h2>Do</h2>${list(b.dos)}<h2>Don't</h2>${list(b.donts)}
+</main></body></html>`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+  a.download = `${brandProfile.id}-brand-guide.html`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 });
 
 // ---- Account logo (its own window: click the logo in the header, or Logo… in the account picker)

@@ -2,7 +2,7 @@ import React from 'react';
 import {AbsoluteFill, Audio, Sequence, staticFile, useCurrentFrame} from 'remotion';
 import {BriefProvider} from './context';
 import {Qa} from './Qa';
-import {COLORS, FPS, SANS} from './theme';
+import {COLORS, FONTS, FPS, applyBrand} from './theme';
 import type {Brief, Chapter} from './types';
 
 const FADE = 8;
@@ -45,7 +45,7 @@ const Frame: React.FC<{brief: Brief; frames: number[]}> = ({brief, frames}) => {
     start += n;
     return p;
   });
-  const text: React.CSSProperties = {fontFamily: SANS, fontSize: 28, fontWeight: 700, letterSpacing: 1.6};
+  const text: React.CSSProperties = {fontFamily: FONTS.sans, fontSize: 28, fontWeight: 700, letterSpacing: 1.6};
   return (
     <div data-wh="frame" style={{position: 'absolute', inset: 0}}>
       <div style={{position: 'absolute', left: 100, right: 100, top: 250, display: 'flex', justifyContent: 'space-between'}}>
@@ -69,12 +69,19 @@ const Frame: React.FC<{brief: Brief; frames: number[]}> = ({brief, frames}) => {
 };
 
 export const Reel: React.FC<{brief: Brief; chapters: Chapter[]}> = ({brief, chapters}) => {
+  // The account's brand guide, if any, sets the palette and fonts before the chapters draw.
+  const branded = applyBrand(brief.brand);
   const frames = chapterFrames(chapters);
   let from = 0;
   return (
     <BriefProvider value={brief}>
       <AbsoluteFill
-        style={{background: 'radial-gradient(120% 80% at 50% 24%, #FCFAF5 0%, #F4F0E8 58%, #ECE5D8 100%)', overflow: 'hidden'}}
+        style={{
+          background: branded
+            ? `radial-gradient(120% 80% at 50% 24%, ${COLORS.paperBright} 0%, ${COLORS.paper} 58%, ${COLORS.tray} 100%)`
+            : 'radial-gradient(120% 80% at 50% 24%, #FCFAF5 0%, #F4F0E8 58%, #ECE5D8 100%)',
+          overflow: 'hidden',
+        }}
       >
         <Qa>
         {chapters.map(({Component, slide}, i) => {

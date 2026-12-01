@@ -90,6 +90,21 @@ function cleanProfile(p) {
 }
 
 /** Creates (or with `update`, replaces) an added account's profile. WE, HUMANITY is not edited here. */
+/** Saves an account's brand guide (any account, WE, HUMANITY included); the rest of its profile is untouched. */
+function saveBrand(id, input, {dir = channels.CHANNELS_DIR} = {}) {
+  const brand = require('./brand');
+  const file = path.join(dir, `${id}.json`);
+  if (!channels.ID.test(String(id)) || !fs.existsSync(file)) throw Object.assign(new Error('Unknown account.'), {status: 404});
+  const guide = brand.cleanBrand(input);
+  const errors = brand.validateBrand(guide);
+  if (errors.length) throw Object.assign(new Error(errors.join(' ')), {status: 400, errors});
+  const profile = JSON.parse(fs.readFileSync(file, 'utf8'));
+  profile.brand = guide;
+  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(profile, null, 2)}\n`);
+  fs.renameSync(`${file}.tmp`, file);
+  return guide;
+}
+
 function saveProfile(input, {update = false, dir = channels.CHANNELS_DIR} = {}) {
   const profile = cleanProfile(input || {});
   const errors = channels.validateProfile(profile);
@@ -98,10 +113,11 @@ function saveProfile(input, {update = false, dir = channels.CHANNELS_DIR} = {}) 
   const exists = fs.existsSync(file);
   if (!update && exists) errors.push(`An account with the ID "${profile.id}" already exists. Choose another ID.`);
   if (update && !exists) errors.push(`There is no account "${profile.id}" to update.`);
-  // The logo is chosen in its own step; saving the rest of the profile keeps it.
-  if (update && exists && !profile.logo) {
+  // The logo and brand guide are edited in their own windows; saving the rest of the profile keeps them.
+  if (update && exists) {
     const current = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (current.logo) profile.logo = current.logo;
+    if (!profile.logo && current.logo) profile.logo = current.logo;
+    if (current.brand) profile.brand = current.brand;
   }
   if (errors.length) throw Object.assign(new Error(errors.join(' ')), {status: 400, errors});
   fs.mkdirSync(dir, {recursive: true});
@@ -142,4 +158,4 @@ function instagramStatus(id, {secretsFile} = {}) {
   return saved?.token ? {connected: true, username: saved.username || '', userId: saved.userId, masked: channels.masked(saved.token), checkedAt: saved.checkedAt || null} : {connected: false};
 }
 
-module.exports = {slug, PROMPT_KEYS, draftInstructions, draftProfile, cleanProfile, saveProfile, connectInstagram, instagramStatus};
+module.exports = {saveBrand, slug, PROMPT_KEYS, draftInstructions, draftProfile, cleanProfile, saveProfile, connectInstagram, instagramStatus};

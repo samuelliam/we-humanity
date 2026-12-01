@@ -1,7 +1,7 @@
 import React from 'react';
 import {useSlide} from './context';
 import {presence, ramp, useSeconds} from './motion';
-import {COLORS, MIN_SIZE, SANS, SERIF} from './theme';
+import {COLORS, FONTS, MIN_SIZE} from './theme';
 
 type Timed = {at?: number; until?: number};
 type Placed = {x?: number; y?: number; width?: number; color?: string; align?: 'left' | 'center' | 'right'};
@@ -49,7 +49,7 @@ export const Copy: React.FC<CopyProps> = ({slide, field, size, at = 0, until, co
       style={{
         ...place(box),
         opacity,
-        fontFamily: isBody ? SANS : SERIF,
+        fontFamily: isBody ? FONTS.sans : FONTS.serif,
         fontSize,
         fontWeight: isBody ? 400 : 700,
         lineHeight: isBody ? 1.34 : 1.07,
@@ -95,7 +95,7 @@ export const Label: React.FC<LabelProps> = ({children, size = 32, at = 0, until,
       style={{
         ...place(box),
         opacity: presence(t, at, until),
-        fontFamily: SANS,
+        fontFamily: FONTS.sans,
         fontSize: Math.max(size, MIN_SIZE.label),
         fontWeight: 600,
         letterSpacing: 0.2,
@@ -132,7 +132,7 @@ export const Stat: React.FC<StatProps> = ({slide, value, unit, size = 140, count
       style={{
         ...place(box),
         opacity: presence(t, at, until),
-        fontFamily: SERIF,
+        fontFamily: FONTS.serif,
         fontSize: Math.max(size, MIN_SIZE.stat),
         fontWeight: 700,
         lineHeight: 1,
@@ -144,7 +144,7 @@ export const Stat: React.FC<StatProps> = ({slide, value, unit, size = 140, count
     >
       {(p === 1 ? value : shown).toLocaleString('en-US')}
       {unit ? (
-        <span style={{fontFamily: SANS, fontSize: Math.max(size * 0.3, MIN_SIZE.label), letterSpacing: 0, marginLeft: 14}}>
+        <span style={{fontFamily: FONTS.sans, fontSize: Math.max(size * 0.3, MIN_SIZE.label), letterSpacing: 0, marginLeft: 14}}>
           {unit}
         </span>
       ) : null}

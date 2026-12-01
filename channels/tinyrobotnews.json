@@ -77,5 +77,34 @@
     "tiktok": {
       "tokenFile": ".tiktok-token.tinyrobotnews.json"
     }
+  },
+  "logo": "tinyrobotnews.logo.png",
+  "brand": {
+    "colors": {
+      "dark": "#111418",
+      "light": "#F0F6F8",
+      "text": "#111418",
+      "muted": "#556471",
+      "accent": "#FF4040",
+      "accentDeep": "#BA1A22"
+    },
+    "headingFont": "Arial Rounded MT Bold",
+    "bodyFont": "Avenir Next",
+    "tone": [
+      "Punchy",
+      "Curious",
+      "Upbeat",
+      "Wry"
+    ],
+    "dos": [
+      "Hook the audience immediately with the most surprising detail",
+      "Use pill-shaped rounded cards that mimic the robot's screen",
+      "Emphasize key tech takeaways using vivid accent red highlights"
+    ],
+    "donts": [
+      "Don't speak in dense academic jargon or robotic corporate jargon",
+      "Don't use sharp angular corners or cluttered heavy drop shadows",
+      "Don't linger on long pauses or let video runtimes exceed 60 seconds"
+    ]
   }
 }

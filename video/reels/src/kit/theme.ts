@@ -35,4 +35,19 @@ export const HERO_TEXT = {x: 100, y: 1190, width: 790} as const;
 export const SERIF = 'Georgia, "Times New Roman", serif';
 export const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
 
+/** The fonts in use: WE, HUMANITY's, or the account's brand fonts once applyBrand has run. */
+export const FONTS = {serif: SERIF, sans: SANS};
+
+/**
+ * An account's brand guide (brief.brand) replaces the palette and fonts before anything is drawn.
+ * Returns whether it did; without a guide everything stays exactly as above.
+ */
+export const applyBrand = (brand?: {palette?: Record<string, string>; headingFont?: string; bodyFont?: string}): boolean => {
+  if (!brand?.palette) return false;
+  Object.assign(COLORS as Record<string, string>, brand.palette);
+  if (brand.headingFont) FONTS.serif = brand.headingFont;
+  if (brand.bodyFont) FONTS.sans = brand.bodyFont;
+  return true;
+};
+
 export const MIN_SIZE = {heading: 72, body: 44, cta: 56, stat: 90, label: 30} as const;

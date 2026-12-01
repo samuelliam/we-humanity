@@ -11,6 +11,13 @@ const {
 const {RENDERS_DIR} = require('./state');
 const {withoutTeaser} = require('./voice');
 const {getChannel, channelOf, DEFAULT_CHANNEL} = require('../channels');
+const {renderBrand} = require('../brand');
+
+/** The account's brand palette and fonts for the video kit, when it has a brand guide. */
+function brandLook(channel) {
+  const look = renderBrand(channel);
+  return look ? {palette: look.palette, headingFont: look.headingFont, bodyFont: look.bodyFont} : {};
+}
 
 const EXT = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp'};
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
@@ -111,6 +118,7 @@ async function prepareBrief(storyId, {publicDir, previewDir}) {
   const brand = channel ? {
     name: clean(channel.name, 60), handle: clean(channel.handle, 60), outro: clean(channel.outro, 200),
     ...(channel.voice ? {voice: clean(channel.voice, 60)} : {}), ...(channel.voiceStyle ? {voiceStyle: clean(channel.voiceStyle, 400)} : {}),
+    ...brandLook(channel),
   } : undefined;
   return {brief: {version: 1, storyId, title: clean(meta.title, 200), pillar: clean(meta.pillar, 60) || 'Form and function', ...(brand ? {brand} : {}), slides}, sourceHash: sourceHash(meta)};
 }

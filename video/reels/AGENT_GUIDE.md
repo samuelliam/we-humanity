@@ -42,6 +42,6 @@ You write one file, `Scene.tsx`: a silent 9:16 explainer (1080×1920, 30 fps) fo
 - The kit draws the header (with the account name from `brief.brand`), progress bar and chapter fades. Do not redraw them, and do not add the account name or handle yourself: the kit and the platforms show them.
 
 ## Motion helpers
-`useSeconds()` gives seconds in this chapter; `useNarration(slide)` gives `{heading, body, cta, outro}` as `{start, end}` (or null when silent); `ramp(t, from, to)` gives 0→1; `presence(t, at, until)` fades in and out; `mix(a, b, p)` blends. `COLORS` is the palette; use it rather than new colours.
+`useSeconds()` gives seconds in this chapter; `useNarration(slide)` gives `{heading, body, cta, outro}` as `{start, end}` (or null when silent); `ramp(t, from, to)` gives 0→1; `presence(t, at, until)` fades in and out; `mix(a, b, p)` blends. `COLORS` is the palette; use it rather than new colours, and read it inside components (not at the top of the file), because an account's brand guide swaps the palette when the video starts.
 
 Finish by rereading `Scene.tsx` against the hard rules. Edit only `Scene.tsx`.

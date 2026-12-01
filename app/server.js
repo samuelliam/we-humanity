@@ -1585,6 +1585,31 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Brand guides: fonts and colour roles to choose from, an AI draft (Gemini, from your credits), and saving.
+  if (pathname === '/api/brand/options' && req.method === 'GET') {
+    const brand = require('../scripts/brand');
+    return sendJson(res, 200, { roles: brand.ROLES.map(([key, label, hint]) => ({ key, label, hint })), fonts: brand.FONTS, weHumanityLook: brand.WE_HUMANITY_LOOK });
+  }
+  const brandMatch = pathname.match(/^\/api\/channels\/([a-z][a-z0-9-]{1,30})\/brand(\/draft)?$/);
+  if (brandMatch && req.method !== 'GET') {
+    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Only accepted from Studio.' });
+    const [, id, draft] = brandMatch;
+    try {
+      loadDotEnv();
+      const body = await readJsonBody(req);
+      const profile = channels.getChannel(id);
+      if (!profile) return sendJson(res, 404, { error: 'Unknown account' });
+      if (draft && req.method === 'POST') {
+        const logoFile = require('../scripts/logo').logoFile(id);
+        return sendJson(res, 200, await require('../scripts/brand').draftBrand(profile, { logoFile: profile.logo && fs.existsSync(logoFile) ? logoFile : null }));
+      }
+      if (!draft && req.method === 'PUT') return sendJson(res, 200, channelSetup.saveBrand(id, body));
+      return sendJson(res, 405, { error: 'Method not allowed' });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { error: err.message, errors: err.errors });
+    }
+  }
+
   if (pathname === '/api/voices' && req.method === 'GET') {
     const { VOICES, STYLE } = require('../scripts/video/voice');
     loadDotEnv();

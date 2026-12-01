@@ -2,7 +2,7 @@ import React from 'react';
 import {Img, staticFile} from 'remotion';
 import {useSlide} from './context';
 import {easeInOut, mix, presence, ramp, useSeconds} from './motion';
-import {COLORS, SANS} from './theme';
+import {COLORS, FONTS} from './theme';
 
 /** Camera position: x and y (0–1) are the image point to centre; zoom 1 just covers the frame. */
 export type CameraKey = {at: number; x: number; y: number; zoom: number};
@@ -66,7 +66,7 @@ export const Photo: React.FC<PhotoProps> = ({
         style={{
           // Kept inside the safe area, where tall phones do not crop it, even on a photo wider than CARD.
           position: 'absolute', left: Math.max(18, 100 - x), bottom: 18, padding: '7px 14px', borderRadius: 18,
-          background: 'rgba(23,23,20,0.72)', color: COLORS.white, fontFamily: SANS, fontSize: 24, fontWeight: 500,
+          background: 'rgba(23,23,20,0.72)', color: COLORS.white, fontFamily: FONTS.sans, fontSize: 24, fontWeight: 500,
         }}
       >
         {image.creditShort}

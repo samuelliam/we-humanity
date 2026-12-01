@@ -31,6 +31,7 @@ function validateProfile(p) {
   if (p.voice !== undefined && !/^(?:[A-Za-z]{2,30}|voice_[A-Za-z0-9_-]{3,60})$/.test(String(p.voice))) errors.push('The narrator voice must be a voice name like Puck, or a voice_… ID.');
   if (p.voiceStyle !== undefined && (typeof p.voiceStyle !== 'string' || p.voiceStyle.length > 400)) errors.push('The narration style must be text of up to 400 characters.');
   if (p.schedule !== undefined && !['daily', 'off'].includes(p.schedule)) errors.push('The schedule must be "daily" or "off".');
+  if (p.brand !== undefined) errors.push(...require('./brand').validateBrand(p.brand).map((e) => `Brand guide: ${e}`));
   if (p.source !== undefined && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(String(p.source?.url || ''))) errors.push('The content source must be a web address (http or https).');
   return errors;
 }
@@ -102,7 +103,8 @@ function promptText(p) {
 
 /** What n8n fetches for a story: the profile's prompt text, with no account details. */
 function promptProfile(p) {
-  return {id: p.id, name: p.name, handle: p.handle, pillars: p.pillars, text: promptText(p)};
+  // brand: the carousel theme and fonts from the account's brand guide (null keeps WF4's own look).
+  return {id: p.id, name: p.name, handle: p.handle, pillars: p.pillars, brand: require('./brand').renderBrand(p), text: promptText(p)};
 }
 
 /** The channel a story belongs to: its own, else the default. */

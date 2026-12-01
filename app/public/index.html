@@ -473,6 +473,45 @@
     </div>
   </dialog>
 
+  <dialog class="account-wizard brand-dialog" id="brand-dialog" aria-labelledby="brand-title">
+    <div class="wizard-shell">
+      <header class="wizard-head">
+        <h2 id="brand-title">Brand guide</h2>
+        <button type="button" class="btn btn-secondary" id="brand-close">Close</button>
+      </header>
+      <p class="brand-intro">The account's colours, fonts and tone. Carousels and videos use them, so each account has its own look. Without a guide, an account looks like WE, HUMANITY.</p>
+      <div class="wizard-actions">
+        <button type="button" class="btn btn-primary" id="brand-draft">Draft with AI</button>
+        <button type="button" class="btn btn-secondary" id="brand-from-wh">Start from WE, HUMANITY's look</button>
+      </div>
+      <div class="brand-grid">
+        <div class="brand-form">
+          <div id="brand-colors" class="brand-colors"></div>
+          <label class="control-field"><span>Heading font</span><select id="brand-heading-font"></select></label>
+          <label class="control-field"><span>Body font</span><select id="brand-body-font"></select></label>
+          <label class="control-field"><span>Tone (a few words, comma-separated)</span><input id="brand-tone" maxlength="200"></label>
+          <label class="control-field"><span>Do (one per line)</span><textarea id="brand-dos" rows="3"></textarea></label>
+          <label class="control-field"><span>Don't (one per line)</span><textarea id="brand-donts" rows="3"></textarea></label>
+        </div>
+        <div class="brand-preview" aria-label="Preview">
+          <div class="bp-label">Carousel cover</div>
+          <div class="bp-cover" id="bp-cover"><div class="bp-cover-label"></div><div class="bp-photo"></div><div class="bp-cover-heading">A rogue Rust driver just unlocked locked chips</div></div>
+          <div class="bp-label">Carousel card</div>
+          <div class="bp-card-wrap" id="bp-card"><div class="bp-card"><div class="bp-card-heading">How the driver works</div><div class="bp-card-body">It rewrites the old code in Rust and <b>raises the memory clock</b>.</div><div class="bp-card-handle"></div></div></div>
+          <div class="bp-label">Video frame</div>
+          <div class="bp-video" id="bp-video"><div class="bp-video-head"><span class="bp-video-name"></span><span>1 / 5</span></div><div class="bp-video-bar"><i></i></div><div class="bp-video-photo"></div><div class="bp-video-heading">Wait, really?</div><div class="bp-video-body">Yes: the speed-up was <b>26 percent</b>.</div></div>
+        </div>
+      </div>
+      <footer class="wizard-foot">
+        <p class="wizard-msg" id="brand-msg" role="status" aria-live="polite"></p>
+        <div class="wizard-actions">
+          <button type="button" class="btn btn-secondary" id="brand-download">Download guide</button>
+          <button type="button" class="btn btn-primary" id="brand-save">Save brand guide</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
+
   <dialog class="account-wizard" id="logo-dialog" aria-labelledby="logo-title">
     <div class="wizard-shell">
       <header class="wizard-head">
