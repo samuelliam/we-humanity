@@ -2126,6 +2126,17 @@ wz('wz-switch').addEventListener('click', async () => {
   await loadChannels();
 });
 
+// ---- Phones: a floating button back to the story list once it has scrolled out of view
+const toStoriesBtn = document.getElementById('to-stories-btn');
+if (toStoriesBtn && 'IntersectionObserver' in window) {
+  let seen = true;
+  new IntersectionObserver(([entry]) => {
+    seen = entry.isIntersecting || entry.boundingClientRect.top > 0;
+    toStoriesBtn.hidden = seen;
+  }).observe(storyListEl);
+  toStoriesBtn.addEventListener('click', () => storyListEl.closest('.panel-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+}
+
 // ---- Open Studio on your phone (the button shows only on the Mac)
 const phoneBtn = document.getElementById('phone-btn');
 const phoneDialog = document.getElementById('phone-dialog');

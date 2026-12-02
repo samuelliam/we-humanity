@@ -1573,3 +1573,43 @@ button.brand-mark:focus-visible { outline: 2px solid var(--accent); outline-offs
   /* Keep the story list short on a phone so the chosen story is near. */
   .story-list { max-block-size: 45dvb; overflow-y: auto; overscroll-behavior: contain; }
 }
+
+/* ---- Phones and narrow tablets ---- */
+@media (max-width: 900px) {
+  /* Grid children may shrink below their content, so nothing pushes the page wider than the screen. */
+  .studio-shell > *, #main-stage, #preview-container { min-inline-size: 0; }
+
+  /* Story header: title on top, actions below in an even grid. */
+  .story-meta-bar { flex-direction: column; gap: 12px; }
+  .story-meta-actions { inline-size: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex-shrink: 1; }
+  .story-meta-actions .btn { inline-size: 100%; justify-content: center; white-space: normal; text-align: center; }
+  .story-title { font-size: 1.35rem; }
+  .story-submeta { font-size: 0.78rem; word-break: break-all; }
+
+  /* Tabs: one swipeable row, no scrollbar, a fade hinting there are more. */
+  .tablist { scrollbar-width: none; scroll-snap-type: x proximity; -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+  .tablist::-webkit-scrollbar { display: none; }
+  .tablist [role="tab"] { scroll-snap-align: start; padding: 0.6rem 0.75rem; }
+}
+
+@media (max-width: 640px) {
+  .subtitle { display: none; }
+  .studio-header h1 { font-size: 1rem; }
+  .story-meta-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Text fields at 16px stop iPhone Safari from zooming in when you tap them. */
+  input, select, textarea { font-size: 16px !important; }
+  .channel-picker select { font-size: 16px; }
+}
+@media (max-width: 900px) {
+  .slide-counter-pill, #ig-fullscreen-btn { white-space: nowrap; }
+  .video-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .video-actions .btn { inline-size: 100%; justify-content: center; }
+  /* Back to the story list from deep inside a story. */
+  .to-stories { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 20; border-radius: 999px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); }
+}
+@media (min-width: 901px) { .to-stories { display: none !important; } }
+@media (min-width: 901px) and (max-width: 1280px) {
+  /* Laptops: the actions go under the title instead of squeezing it into a narrow column. */
+  .story-meta-bar { flex-direction: column; gap: 10px; }
+  .story-meta-actions { flex-shrink: 1; }
+}
