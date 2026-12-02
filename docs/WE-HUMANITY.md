@@ -40,12 +40,16 @@ Every story drafted in Airtable (`Stories` table) is written at four progressive
 
 ---
 
-## 3. Carousel Design & Editorial Rules (4–7 Slides)
+## 3. Carousel Design & Editorial Rules (Profile-Dependent)
 
 When a story is adapted into a `1080×1350` (4:5 portrait) carousel for Instagram, LinkedIn, and X:
 
+**Active reversible profile:** `config/carousel-profile.json` currently selects `legacy`, restoring the previous 4–7-slide content format. Set `"mode": "factual-explainer-4"` to test the neutral, exactly four-slide explainer profile. The profile is shared by WF4 across platforms; existing rendered posts are not changed.
+
+The detailed slide anatomy below documents the legacy profile. The factual profile replaces its hook-and-arc copy rules with a neutral four-slide explainer while retaining the brand palette, mobile readability, and source-credit requirements.
+
 ### Slide Count & Pacing
-- **4 to 7 slides per story:** The slide count adapts to the story's distinct visual beats—never padded with filler slides just to hit a fixed number.
+- **Legacy:** 4 to 7 slides, adapting to distinct visual beats. **Factual profile:** exactly 4 slides for newly researched stories.
 - **One idea per slide:** Each slide carries one complete thought in **28 to 35 words** (`22 to 30 words` on the final slide). Sentences never cut off mid-thought with ellipses (`...`).
 
 ### Slide-by-Slide Anatomy
@@ -124,6 +128,6 @@ flowchart LR
 | **WF1 — Backlog Research** | [n8n/WF1-research-story-backlog.json](file:///Users/admin/Documents/My%20Workspace/we-humanity-wf3c/n8n/WF1-research-story-backlog.json) (`WHWF1ResearchStory1`) | Checks existing Airtable story titles to prevent duplicates, researches 3 documented subjects across the 4 rotating sub-themes via Gemini (`models/gemini-3.8-flash` + Google Search), and queues the top candidate in `Backlog`. |
 | **WF2 — Draft Story** | [n8n/WF2-draft-story.json](file:///Users/admin/Documents/My%20Workspace/we-humanity-wf3c/n8n/WF2-draft-story.json) (`Ifx5YGd9WgDVqvRF`) | Pulls the next queued backlog item (or triggers `WF1`), drafts `Glance`, `Explore`, `Deep Dive`, `Remember`, and `Sources` under strict accuracy and plain-language rules, saves the `Stories` record, and triggers `WF3c`. |
 | **WF3c — Image Research** | [n8n/WF3c-research-slide-images.json](file:///Users/admin/Documents/My%20Workspace/we-humanity-wf3c/n8n/WF3c-research-slide-images.json) (`Bnv0SFCD8oerXXhs`) | Plans 4–7 visual slides, searches Wikimedia Commons → Openverse → Gemini Flash Image fallback, verifies/downloads binaries to `assets/`, creates linked `Assets` records in Airtable, and triggers `WF4`. |
-| **WF4 — Render & Publish** | [n8n/WF4-social-carousel-publish.json](file:///Users/admin/Documents/My%20Workspace/we-humanity-wf3c/n8n/WF4-social-carousel-publish.json) (`eSrdqP9mk6hg6Xls`) | Polishes slide copy (`Polish Carousel Copy`), directs cohesive palette, typography, and varied slide layouts via `Design Slide Layouts` (`cover_hero`, `cover_framed`, `photo_bottom_scrim`, `split_top_photo`, `split_bottom_photo`, `inset_museum_card`, `legacy_closing`), renders `1080×1350` SVGs and PNGs via `render-server.js`, and saves outputs to `renders/`. |
+| **WF4 — Render & Publish** | [n8n/WF4-social-carousel-publish.json](file:///Users/admin/Documents/My%20Workspace/we-humanity-wf3c/n8n/WF4-social-carousel-publish.json) (`eSrdqP9mk6hg6Xls`) | Polishes slide copy (`Polish Carousel Copy`), directs cohesive palette, typography, and varied slide layouts via `Design Slide Layouts` (`cover_hero`, `cover_framed`, `photo_bottom_scrim`, `split_top_photo`, `split_bottom_photo`, `specimen_plate`, `legacy_closing`), renders `1080×1350` SVGs and PNGs via `render-server.js`, and saves outputs to `renders/`. |
 | **Render Server** | [scripts/render-server.js](file:///Users/admin/Documents/My%20Workspace/we-humanity-wf3c/scripts/render-server.js) (`127.0.0.1:5690`) | Local headless Chrome microservice converting `1080×1350` SVGs with embedded base64 photography into crisp `1080×1350` PNGs. |
 | **WE, HUMANITY Studio** | [app/server.js](file:///Users/admin/Documents/My%20Workspace/we-humanity-wf3c/app/server.js) (`127.0.0.1:5695`) | Web studio to trigger the pipeline, watch live per-stage progress (`WF1` → `WF2` → `WF3c` → `WF4`), preview Instagram/LinkedIn/X carousels in full screen, copy captions, and download rendered PNGs. |

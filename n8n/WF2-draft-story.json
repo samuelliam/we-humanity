@@ -1,11 +1,11 @@
 [
   {
-    "updatedAt": "2026-11-10T08:41:46.970Z",
+    "updatedAt": "2026-11-14T10:40:53.496Z",
     "createdAt": "2026-11-10T05:21:15.053Z",
     "id": "Ifx5YGd9WgDVqvRF",
     "name": "WH - WF2 Draft Story (test)",
     "description": null,
-    "active": false,
+    "active": true,
     "isArchived": false,
     "nodes": [
       {
@@ -13,10 +13,7 @@
           "rule": {
             "interval": [
               {
-                "field": "days",
-                "daysInterval": 1,
-                "triggerAtHour": 9,
-                "triggerAtMinute": 0
+                "triggerAtHour": 14
               }
             ]
           }
@@ -27,7 +24,7 @@
         "typeVersion": 1.2,
         "position": [
           -480,
-          120
+          192
         ]
       },
       {
@@ -36,7 +33,7 @@
         "type": "n8n-nodes-base.manualTrigger",
         "typeVersion": 1,
         "position": [
-          768,
+          -480,
           0
         ],
         "id": "829a9875-c3a5-4db1-b43e-61061cde4144"
@@ -54,7 +51,7 @@
             "value": "tblcmvhYzCFMnUYj6",
             "mode": "id"
           },
-          "filterByFormula": "{Status}='queued'",
+          "filterByFormula": "={{ \"AND({Status}='queued', \" + ($json.channel === 'wehumanity' ? \"OR({Channel}='', {Channel}='wehumanity')\" : \"{Channel}='\" + $json.channel + \"'\") + \")\" }}",
           "returnAll": false,
           "limit": 1,
           "options": {},
@@ -71,29 +68,29 @@
         "type": "n8n-nodes-base.airtable",
         "typeVersion": 2.1,
         "position": [
-          992,
-          0
+          -256,
+          96
         ],
+        "alwaysOutputData": true,
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
         "credentials": {
           "airtableTokenApi": {
             "id": "viMKJjf6zTwCwyy0",
             "name": "Airtable Personal Access Token account"
           }
-        },
-        "alwaysOutputData": true,
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 2000
+        }
       },
       {
         "parameters": {
-          "jsCode": "const s = $json;\nconst system = 'You are the editor of WE, HUMANITY, an independent collection of stories about human creativity, discovery, craftsmanship and design across both physical artifacts and digital/information systems. Voice: vivid, specific, human-centered, reverent but never stuffy—use plain, concrete everyday words (e.g. \"twisting\", \"wave force\", \"flexible joints\", \"pixel grid\") instead of academic jargon (\"torsion\", \"kinetic energy\", \"decoupled structure\"). NARRATIVE ARC: Start with the hard real-world or cognitive constraint, break down the exact physical mechanism or interface decision that solved it, and close with the timeless design takeaway that still shapes how we build today. STRICT ACCURACY RULES: (1) Only state facts supported by documented historical, museum, or archive sources—NEVER invent dramatic scenarios (e.g. \"a single calculation error could throw a city into disarray\"). (2) Always include the essential spine facts: the historical date/century/release year, the maker/designer/team (when known), and the geographic location, museum, archive, or institution holding or originating the work (plus discovery year when archaeological). (3) For any specific figure (draft, dates, dimensions, distances, resolution, fragment counts), explicitly name the specific ship, artifact, interface, or structure it applies to. (4) Distinguish surviving physical/archival evidence from scholarly reconstruction: use hedges like \"researchers believe\", \"likely\", or \"no comparable devices are known for about a thousand years\" instead of absolute claims. (5) Use precise terminology where appropriate (e.g. \"X-ray CT scans\" rather than \"deep X-ray scans\") and credit the research team or decade when citing modern analysis. (6) Keep technical details strictly consistent across all sections. Write four depths: glance (1-2 punchy sentences capturing the hook, hard constraint, year/location, and stakes), explore (2 short paragraphs on the environment, the hard constraint, and why conventional approaches failed), deep_dive (2-3 short paragraphs on the maker, the exact mechanism or interface decision, and how it was tested or verified), remember (1-2 sentences on the timeless design principle that still shapes how we build today, properly hedged). List sources as URLs or citations. Set flags for any of: dates or numbers, quotes or motives attributed to a person, disputed attribution, living people. Return JSON only with keys: glance, explore, deep_dive, remember, sources (array of strings), flags (array of strings).';\nconst user = 'Story: ' + s.Title + '\\nPillar: ' + s.Pillar + '\\nBrief: ' + s.Brief;\nreturn [{json:{id: s.id, Title: s.Title, Pillar: s.Pillar, Brief: s.Brief, prompt: system + '\\n\\n' + user}}];"
+          "jsCode": "const s = $json;\n// The account this story is for. Its wording comes from the account's profile in Studio.\nconst CHANNEL_ID = String(s.Channel || 'wehumanity');\nconst CH = await (this || globalThis).helpers.httpRequest({ url: 'http://127.0.0.1:5695/api/channels/' + encodeURIComponent(CHANNEL_ID) + '/prompt', json: true, timeout: 15000 })\n  .catch((e) => { throw new Error('Could not load the account \"' + CHANNEL_ID + '\" from Studio. Is Studio running? ' + e.message); });\nconst fill = (x) => String(x).replace(/⟦(\\w+)⟧/g, (m, k) => (Object.prototype.hasOwnProperty.call(CH.text, k) ? CH.text[k] : m));\nconst system = '⟦editorIntro⟧ ⟦voice⟧ ⟦narrativeArc⟧ STRICT ACCURACY RULES: (1) Only state facts supported by documented historical, museum, or archive sources—NEVER invent dramatic scenarios (e.g. \"a single calculation error could throw a city into disarray\"). (2) Always include the essential spine facts: the historical date/century/release year, the maker/designer/team (when known), and the geographic location, museum, archive, or institution holding or originating the work (plus discovery year when archaeological). (3) For any specific figure (draft, dates, dimensions, distances, resolution, fragment counts), explicitly name the specific ship, artifact, interface, or structure it applies to. (4) Distinguish surviving physical/archival evidence from scholarly reconstruction: use hedges like \"researchers believe\", \"likely\", or \"no comparable devices are known for about a thousand years\" instead of absolute claims. (5) Use precise terminology where appropriate (e.g. \"X-ray CT scans\" rather than \"deep X-ray scans\") and credit the research team or decade when citing modern analysis. (6) Keep technical details strictly consistent across all sections. Write four depths: glance (1-2 punchy sentences capturing the hook, hard constraint, year/location, and stakes), explore (2 short paragraphs on the environment, the hard constraint, and why conventional approaches failed), deep_dive (2-3 short paragraphs on the maker, the exact mechanism or interface decision, and how it was tested or verified), remember (1-2 sentences on ⟦rememberFocus⟧, properly hedged). List sources as URLs or citations. Set flags for any of: dates or numbers, quotes or motives attributed to a person, disputed attribution, living people. Return JSON only with keys: glance, explore, deep_dive, remember, sources (array of strings), flags (array of strings).';\nconst user = 'Story: ' + s.Title + '\\nPillar: ' + s.Pillar + '\\nBrief: ' + s.Brief;\nreturn [{json:{id: s.id, Title: s.Title, Pillar: s.Pillar, Brief: s.Brief, prompt: fill(system) + '\\n\\n' + user}}];"
         },
         "name": "Build Prompt",
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
         "position": [
-          1200,
+          1088,
           0
         ],
         "id": "4ed36203-4ec1-4173-b18f-c03b55ff4acb"
@@ -122,20 +119,20 @@
         "type": "@n8n/n8n-nodes-langchain.googleGemini",
         "typeVersion": 1.1,
         "position": [
-          1408,
+          1312,
           0
         ],
         "id": "d59cbd0c-9d02-488f-9a88-9b68b4d5a2ec",
         "name": "Message a model",
+        "retryOnFail": true,
+        "maxTries": 4,
+        "waitBetweenTries": 3000,
         "credentials": {
           "googlePalmApi": {
             "id": "aFRned7DK9GTsDf4",
             "name": "Google Gemini(PaLM) Api account"
           }
-        },
-        "retryOnFail": true,
-        "maxTries": 4,
-        "waitBetweenTries": 3000
+        }
       },
       {
         "parameters": {
@@ -145,7 +142,7 @@
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
         "position": [
-          2016,
+          1664,
           0
         ],
         "id": "8c2aa516-39eb-4511-862a-2e0e51a54e92"
@@ -175,7 +172,8 @@
               "Remember": "={{ $json.remember }}",
               "Sources": "={{ $json.sources }}",
               "Flags": "={{ $json.flags }}",
-              "Backlog": "={{ [$json.backlogId] }}"
+              "Backlog": "={{ [$json.backlogId] }}",
+              "Channel": "={{ $('Prepare Story Input').first().json.Channel || '' }}"
             },
             "matchingColumns": [],
             "schema": [
@@ -268,6 +266,15 @@
                 "display": true,
                 "type": "array",
                 "canBeUsedToMatch": true
+              },
+              {
+                "id": "Channel",
+                "displayName": "Channel",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
               }
             ],
             "attemptToConvertTypes": false,
@@ -280,18 +287,18 @@
         "type": "n8n-nodes-base.airtable",
         "typeVersion": 2.1,
         "position": [
-          2240,
+          1888,
           0
         ],
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
         "credentials": {
           "airtableTokenApi": {
             "id": "viMKJjf6zTwCwyy0",
             "name": "Airtable Personal Access Token account"
           }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 2000
+        }
       },
       {
         "parameters": {
@@ -345,41 +352,33 @@
         "type": "n8n-nodes-base.airtable",
         "typeVersion": 2.1,
         "position": [
-          2464,
+          2112,
           0
         ],
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
         "credentials": {
           "airtableTokenApi": {
             "id": "viMKJjf6zTwCwyy0",
             "name": "Airtable Personal Access Token account"
           }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 2000
+        }
       },
       {
+        "parameters": {
+          "jsCode": "return [{ json: { storyId: $('Create Story').first().json.id } }];"
+        },
         "id": "81eda615-8e55-4d28-9de6-0adf4fbc45ad",
         "name": "Pass Story ID to WF3c",
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
         "position": [
-          2240,
+          2336,
           0
-        ],
-        "parameters": {
-          "jsCode": "return [{ json: { storyId: $('Create Story').first().json.id } }];"
-        }
+        ]
       },
       {
-        "id": "5da7c195-0ea3-4fd7-b506-88b0725aa6dc",
-        "name": "Trigger WF3c Image Research",
-        "type": "n8n-nodes-base.executeWorkflow",
-        "typeVersion": 1.2,
-        "position": [
-          2464,
-          0
-        ],
         "parameters": {
           "workflowId": {
             "__rl": true,
@@ -389,17 +388,17 @@
           "options": {
             "waitForSubWorkflow": true
           }
-        }
+        },
+        "id": "5da7c195-0ea3-4fd7-b506-88b0725aa6dc",
+        "name": "Trigger WF3c Image Research",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.2,
+        "position": [
+          2560,
+          96
+        ]
       },
       {
-        "id": "d5207e9d-5fde-4466-b655-687318480e19",
-        "name": "Has Backlog Item",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          1088,
-          0
-        ],
         "parameters": {
           "conditions": {
             "options": {
@@ -423,17 +422,17 @@
             "combinator": "and"
           },
           "options": {}
-        }
+        },
+        "id": "d5207e9d-5fde-4466-b655-687318480e19",
+        "name": "Has Backlog Item",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          -32,
+          96
+        ]
       },
       {
-        "id": "f6ccb02b-3c0f-48b8-9d04-0e51648c0def",
-        "name": "Trigger WF1 Research",
-        "type": "n8n-nodes-base.executeWorkflow",
-        "typeVersion": 1.2,
-        "position": [
-          1200,
-          192
-        ],
         "parameters": {
           "workflowId": {
             "__rl": true,
@@ -443,30 +442,18 @@
           "options": {
             "waitForSubWorkflow": true
           }
-        }
+        },
+        "id": "f6ccb02b-3c0f-48b8-9d04-0e51648c0def",
+        "name": "Trigger WF1 Research",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.2,
+        "position": [
+          192,
+          168
+        ]
       },
       {
-        "id": "9afa75fc-d5dc-488c-9d07-3db4c7975973",
-        "name": "Check Existing Story",
-        "type": "n8n-nodes-base.airtable",
-        "typeVersion": 2.1,
-        "position": [
-          1328,
-          0
-        ],
-        "alwaysOutputData": true,
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 2000,
-        "credentials": {
-          "airtableTokenApi": {
-            "id": "viMKJjf6zTwCwyy0",
-            "name": "Airtable Personal Access Token account"
-          }
-        },
         "parameters": {
-          "authentication": "airtableTokenApi",
-          "resource": "record",
           "operation": "search",
           "base": {
             "__rl": true,
@@ -486,17 +473,27 @@
               "Title"
             ]
           }
+        },
+        "id": "9afa75fc-d5dc-488c-9d07-3db4c7975973",
+        "name": "Check Existing Story",
+        "type": "n8n-nodes-base.airtable",
+        "typeVersion": 2.1,
+        "position": [
+          416,
+          96
+        ],
+        "alwaysOutputData": true,
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
+        "credentials": {
+          "airtableTokenApi": {
+            "id": "viMKJjf6zTwCwyy0",
+            "name": "Airtable Personal Access Token account"
+          }
         }
       },
       {
-        "id": "6a3a5e84-f9dc-44f8-870c-61849e888d02",
-        "name": "Story Exists?",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          1488,
-          0
-        ],
         "parameters": {
           "conditions": {
             "options": {
@@ -520,33 +517,166 @@
             "combinator": "and"
           },
           "options": {}
-        }
+        },
+        "id": "6a3a5e84-f9dc-44f8-870c-61849e888d02",
+        "name": "Story Exists?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          640,
+          96
+        ]
       },
       {
+        "parameters": {
+          "jsCode": "let backlogId = null;\ntry {\n  const record = $('Search Backlog').first().json;\n  if (record?.id) backlogId = record.id;\n} catch {}\nif (!backlogId) {\n  try {\n    const record = $('Trigger WF1 Research').first().json;\n    if (record?.id) backlogId = record.id;\n  } catch {}\n}\nif (!backlogId) throw new Error('Existing Story found but its Backlog record ID is unavailable; refusing to skip the status update');\nreturn [{ json: { storyId: $json.id, backlogId, reusedExisting: true, skippedStoryGeneration: true } }];"
+        },
         "id": "4f162968-872e-4f02-ae00-7f01718d222e",
         "name": "Reuse Existing Story",
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
         "position": [
-          1680,
+          2336,
           192
-        ],
-        "parameters": {
-          "jsCode": "return [{ json: { storyId: $json.id, reusedExisting: true } }];"
-        }
+        ]
       },
       {
+        "parameters": {
+          "jsCode": "let src = null;\ntry {\n  const item = $('Search Backlog').first();\n  if (item?.json?.id) src = item.json;\n} catch {}\nif (!src) {\n  try {\n    const item = $('Trigger WF1 Research').first();\n    if (item?.json?.id) src = item.json;\n  } catch {}\n}\nif (!src) throw new Error('No backlog item available from Search Backlog or Trigger WF1 Research');\nreturn [{ json: src }];"
+        },
         "id": "2306d481-e9f1-45e9-9278-526bed0f0ad0",
         "name": "Prepare Story Input",
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
         "position": [
-          1680,
+          864,
           0
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "id": "3e4b6781-b80e-44f9-ad68-afaf70c90a37",
+                "leftValue": "={{ Array.isArray($json.Stories) && $json.Stories.some((id) => /^rec[A-Za-z0-9]{10,20}$/.test(String(id))) }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "id": "f60a6413-483d-43a4-ab6a-db2afe791cab",
+        "name": "Backlog Has Existing Story?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          192,
+          0
+        ]
+      },
+      {
+        "id": "884f2f45-a2f5-44f4-81fd-0a8eb990045f",
+        "name": "Pass Existing Backlog Story to WF3c",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          416,
+          -128
         ],
         "parameters": {
-          "jsCode": "let src = null;\ntry {\n  const item = $('Search Backlog').first();\n  if (item?.json?.id) src = item.json;\n} catch {}\nif (!src) {\n  try {\n    const item = $('Trigger WF1 Research').first();\n    if (item?.json?.id) src = item.json;\n  } catch {}\n}\nif (!src) throw new Error('No backlog item available from Search Backlog or Trigger WF1 Research');\nreturn [{ json: src }];"
+          "jsCode": "const storyIds = Array.isArray($json.Stories) ? $json.Stories : [];\nconst storyId = storyIds.find((id) => typeof id === 'string' && /^rec[A-Za-z0-9]{10,20}$/.test(id));\nif (!storyId) throw new Error('Backlog Story link did not contain a valid Story record ID');\nreturn [{ json: { storyId, backlogId: $json.id, reusedExisting: true, skippedStoryGeneration: true } }];"
         }
+      },
+      {
+        "parameters": {
+          "operation": "update",
+          "base": {
+            "__rl": true,
+            "value": "appgMOSrdu95bw0nf",
+            "mode": "id"
+          },
+          "table": {
+            "__rl": true,
+            "value": "tblcmvhYzCFMnUYj6",
+            "mode": "id"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "id": "={{ $json.backlogId }}",
+              "Status": "used"
+            },
+            "matchingColumns": [
+              "id"
+            ],
+            "schema": [
+              {
+                "id": "id",
+                "displayName": "id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Status",
+                "displayName": "Status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          },
+          "options": {}
+        },
+        "id": "8fa3b421-2c1f-444b-a26c-07ebb56a0e32",
+        "name": "Mark Reused Backlog Used",
+        "type": "n8n-nodes-base.airtable",
+        "typeVersion": 2.1,
+        "position": [
+          2336,
+          384
+        ],
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
+        "credentials": {
+          "airtableTokenApi": {
+            "id": "viMKJjf6zTwCwyy0",
+            "name": "Airtable Personal Access Token account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "// Which account this run is for: the one picked in Studio, or the daily rotation (Studio decides).\nconst r = await (this || globalThis).helpers.httpRequest({ url: 'http://127.0.0.1:5695/api/pipeline/channel', json: true, timeout: 15000 })\n  .catch((e) => { throw new Error('Could not ask Studio which account this run is for. Is Studio running? ' + e.message); });\nreturn [{ json: { channel: String(r.channel || 'wehumanity') } }];"
+        },
+        "id": "e1e35b1c-5854-41ac-ae2a-bf042d4e29c0",
+        "name": "Resolve Run Channel",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          -368,
+          256
+        ]
       }
     ],
     "connections": {
@@ -554,7 +684,7 @@
         "main": [
           [
             {
-              "node": "Search Backlog",
+              "node": "Resolve Run Channel",
               "type": "main",
               "index": 0
             }
@@ -642,7 +772,7 @@
         "main": [
           [
             {
-              "node": "Check Existing Story",
+              "node": "Backlog Has Existing Story?",
               "type": "main",
               "index": 0
             }
@@ -711,7 +841,7 @@
         "main": [
           [
             {
-              "node": "Trigger WF3c Image Research",
+              "node": "Mark Reused Backlog Used",
               "type": "main",
               "index": 0
             }
@@ -719,6 +849,57 @@
         ]
       },
       "Daily Schedule Trigger": {
+        "main": [
+          [
+            {
+              "node": "Resolve Run Channel",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Backlog Has Existing Story?": {
+        "main": [
+          [
+            {
+              "node": "Pass Existing Backlog Story to WF3c",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Check Existing Story",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Pass Existing Backlog Story to WF3c": {
+        "main": [
+          [
+            {
+              "node": "Mark Reused Backlog Used",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Mark Reused Backlog Used": {
+        "main": [
+          [
+            {
+              "node": "Trigger WF3c Image Research",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Resolve Run Channel": {
         "main": [
           [
             {
@@ -735,15 +916,19 @@
       "binaryMode": "separate",
       "availableInMCP": false
     },
-    "staticData": null,
+    "staticData": {
+      "node:Daily Schedule Trigger": {
+        "recurrenceRules": []
+      }
+    },
     "meta": {
       "templateCredsSetupCompleted": true
     },
     "pinData": {},
-    "versionId": "526dc770-2511-44a3-9977-434ffb46a211",
-    "activeVersionId": null,
-    "versionCounter": 29,
-    "triggerCount": 0,
+    "versionId": "b22acbeb-f8fd-4cda-a446-4b392c519113",
+    "activeVersionId": "b22acbeb-f8fd-4cda-a446-4b392c519113",
+    "versionCounter": 49,
+    "triggerCount": 1,
     "tags": [],
     "shared": [
       {

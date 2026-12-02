@@ -3,8 +3,11 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const {
+  netFetch,
   loadDotEnv,
   loadServiceAccount,
   getGoogleAccessToken,
@@ -16,28 +19,34 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const RENDERS_DIR = path.join(ROOT_DIR, 'renders');
 const TOKEN_PATH = path.join(ROOT_DIR, '.tiktok-token.json');
 const TIKTOK_API_BASE = 'https://open.tiktokapis.com/v2';
+const MEDIA_BASE_URL = (process.env.TIKTOK_MEDIA_BASE_URL || 'https://bywehumanity.web.app').replace(/\/+$/, '');
+const POLL_ATTEMPTS = 30;
 
 const inFlightTikTok = new Set();
+const channels = require('./channels');
 
-function readTikTokToken() {
-  if (!fs.existsSync(TOKEN_PATH)) return null;
+/** A TikTok connection. Each account has its own token file; WE, HUMANITY's is .tiktok-token.json. */
+function readTikTokToken(file = TOKEN_PATH) {
+  if (!fs.existsSync(file)) return null;
   try {
-    return JSON.parse(fs.readFileSync(TOKEN_PATH, 'utf8'));
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch {
     return null;
   }
 }
 
-function saveTikTokToken(data) {
+function saveTikTokToken(data, file = TOKEN_PATH, clientKey = process.env.TIKTOK_CLIENT_KEY || '') {
   const saved = {
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     open_id: data.open_id,
     scope: data.scope,
+    // Which TikTok app this sign-in belongs to, so a refresh uses the same app.
+    client_key: clientKey,
     expires_at: Date.now() + Math.max(60, Number(data.expires_in || 86400) - 120) * 1000,
     updated_at: new Date().toISOString(),
   };
-  fs.writeFileSync(TOKEN_PATH, JSON.stringify(saved, null, 2), 'utf8');
+  fs.writeFileSync(file, JSON.stringify(saved, null, 2), { encoding: 'utf8', mode: 0o600 });
   return saved;
 }
 
@@ -49,12 +58,20 @@ function generatePkcePair() {
   return { verifier, challenge };
 }
 
-function getTikTokAuthUrl(redirectUri, state) {
+const pendingSignIn = new Map();
+
+/**
+ * Starts a sign-in through `app` (an account's own TikTok app, or WE, HUMANITY's from .env); the token is
+ * saved to `tokenFile`, so each account keeps its own connection.
+ */
+function getTikTokAuthUrl(redirectUri, state, { tokenFile = TOKEN_PATH, app } = {}) {
   loadDotEnv();
-  const clientKey = process.env.TIKTOK_CLIENT_KEY || '';
+  const use = app || { clientKey: process.env.TIKTOK_CLIENT_KEY || '', clientSecret: process.env.TIKTOK_CLIENT_SECRET || '' };
+  const clientKey = use.clientKey;
   if (!clientKey) throw new Error('Missing TIKTOK_CLIENT_KEY in .env');
   const { verifier, challenge } = generatePkcePair();
   pendingPkce.set(state, verifier);
+  pendingSignIn.set(state, { tokenFile, app: use, redirectUri });
   const params = new URLSearchParams({
     client_key: clientKey,
     scope: process.env.TIKTOK_SCOPES || 'user.info.basic,video.upload,video.publish',
@@ -69,14 +86,16 @@ function getTikTokAuthUrl(redirectUri, state) {
 
 async function exchangeTikTokCode(code, redirectUri, state) {
   loadDotEnv();
-  const clientKey = process.env.TIKTOK_CLIENT_KEY || '';
-  const clientSecret = process.env.TIKTOK_CLIENT_SECRET || '';
+  const codeVerifier = state ? pendingPkce.get(state) : null;
+  const pending = (state && pendingSignIn.get(state)) || {};
+  if (state) { pendingPkce.delete(state); pendingSignIn.delete(state); }
+  const tokenFile = pending.tokenFile || TOKEN_PATH;
+  const clientKey = pending.app?.clientKey || process.env.TIKTOK_CLIENT_KEY || '';
+  const clientSecret = pending.app?.clientSecret || process.env.TIKTOK_CLIENT_SECRET || '';
+  if (pending.redirectUri) redirectUri = pending.redirectUri;
   if (!clientKey || !clientSecret) {
     throw new Error('Missing TIKTOK_CLIENT_KEY or TIKTOK_CLIENT_SECRET in .env');
   }
-
-  const codeVerifier = state ? pendingPkce.get(state) : null;
-  if (state) pendingPkce.delete(state);
 
   const formParams = {
     client_key: clientKey,
@@ -98,22 +117,24 @@ async function exchangeTikTokCode(code, redirectUri, state) {
   if (!res.ok || data.error || !data.access_token) {
     throw new Error(`TikTok OAuth failed: ${data.error_description || data.error || res.status}`);
   }
-  return saveTikTokToken(data);
+  return saveTikTokToken(data, tokenFile, clientKey);
 }
 
-async function getValidTikTokAccessToken() {
+async function getValidTikTokAccessToken(file = TOKEN_PATH) {
   loadDotEnv();
-  const tok = readTikTokToken();
+  const tok = readTikTokToken(file);
   if (!tok || !tok.access_token) {
-    throw new Error('TikTok not connected. Click "Connect TikTok" in the Studio first.');
+    throw new Error('TikTok is not connected for this account. Click "Connect TikTok" in the Studio first.');
   }
   if (tok.expires_at && Date.now() < tok.expires_at) {
     return tok.access_token;
   }
   if (!tok.refresh_token) return tok.access_token;
 
-  const clientKey = process.env.TIKTOK_CLIENT_KEY || '';
-  const clientSecret = process.env.TIKTOK_CLIENT_SECRET || '';
+  // Refresh through the app this sign-in came from (an account's own app, or WE, HUMANITY's).
+  const app = channels.tiktokAppByKey(tok.client_key);
+  const clientKey = app.clientKey;
+  const clientSecret = app.clientSecret;
   const res = await fetch(`${TIKTOK_API_BASE}/oauth/token/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -128,7 +149,7 @@ async function getValidTikTokAccessToken() {
   if (!res.ok || !data.access_token) {
     throw new Error(`TikTok token refresh failed: ${data.error_description || data.error || res.status}`);
   }
-  return saveTikTokToken(data).access_token;
+  return saveTikTokToken(data, file, clientKey).access_token;
 }
 
 function getSlideFiles(storyId) {
@@ -145,9 +166,9 @@ function getSlideFiles(storyId) {
 }
 
 async function pollTikTokStatus(publishId, accessToken) {
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < POLL_ATTEMPTS; i++) {
     await new Promise((r) => setTimeout(r, 2000));
-    const res = await fetch(`${TIKTOK_API_BASE}/post/publish/status/fetch/`, {
+    const res = await netFetch(`${TIKTOK_API_BASE}/post/publish/status/fetch/`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -167,9 +188,16 @@ async function pollTikTokStatus(publishId, accessToken) {
   return 'PROCESSING';
 }
 
+async function removeTikTokMedia({ accessToken, bucket, uploadedPaths }) {
+  await Promise.allSettled(
+    uploadedPaths.map((objectPath) => deleteFromFirebaseStorage({ accessToken, bucket, objectPath }))
+  );
+}
+
 /**
- * Uploads rendered slides to Firebase Storage and pushes a Photo Carousel to TikTok
- * (defaults to MEDIA_UPLOAD / Inbox Drafts; set TIKTOK_POST_MODE=DIRECT_POST for direct publish).
+ * Uploads rendered slides to Firebase Storage, serves them from the verified
+ * https://bywehumanity.web.app/tiktok-media/ path (see functions/index.js), and pushes a
+ * Photo Carousel to TikTok (defaults to MEDIA_UPLOAD / Inbox Drafts; set TIKTOK_POST_MODE=DIRECT_POST for direct publish).
  */
 async function publishStoryToTikTok(rawStoryId, options = {}) {
   loadDotEnv();
@@ -183,10 +211,11 @@ async function publishStoryToTikTok(rawStoryId, options = {}) {
     try { meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch {}
   }
 
-  if (!force && meta.tiktokPublished && meta.tiktokPublishId) {
+  if (!force && meta.tiktokPublishId && (meta.tiktokPublished || meta.tiktokStatus === 'PROCESSING')) {
     return {
       ok: true,
-      alreadyPublished: true,
+      alreadyPublished: Boolean(meta.tiktokPublished),
+      pending: !meta.tiktokPublished,
       storyId,
       publishId: meta.tiktokPublishId,
       status: meta.tiktokStatus || 'SENT',
@@ -199,38 +228,47 @@ async function publishStoryToTikTok(rawStoryId, options = {}) {
   }
 
   inFlightTikTok.add(storyId);
+  let accessToken = null;
+  let googleToken = null;
+  let bucket = null;
+  const uploadedPaths = [];
   try {
-    const accessToken = await getValidTikTokAccessToken();
+    accessToken = await getValidTikTokAccessToken(channels.credentials(channels.channelOf(meta)).tiktokTokenFile);
     const slides = getSlideFiles(storyId);
     if (slides.length < 2) {
       throw new Error(`TikTok carousels require at least 2 slides (found ${slides.length}).`);
     }
 
     const serviceAccount = loadServiceAccount();
-    const bucket = process.env.FIREBASE_STORAGE_BUCKET || `${serviceAccount.project_id}.firebasestorage.app`;
-    const googleToken = await getGoogleAccessToken(serviceAccount);
+    bucket = process.env.FIREBASE_STORAGE_BUCKET || `${serviceAccount.project_id}.firebasestorage.app`;
+    googleToken = await getGoogleAccessToken(serviceAccount);
 
     const slideUrls = [];
-    const uploadedPaths = [];
-    for (const slide of slides) {
-      const filePath = path.join(RENDERS_DIR, slide.filename);
-      const buffer = fs.readFileSync(filePath);
-      const contentType = slide.ext === 'png' ? 'image/png' : 'image/jpeg';
-      const objectPath = `tiktok/${storyId}/${slide.filename}`;
-      const publicUrl = await uploadBufferToFirebaseStorage({
-        accessToken: googleToken,
-        bucket,
-        objectPath,
-        contentType,
-        buffer,
-      });
-      slideUrls.push(publicUrl);
-      uploadedPaths.push(objectPath);
+    const jpegDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wh-tiktok-'));
+    try {
+      for (const slide of slides) {
+        const jpegName = `${storyId}_slide_${slide.slideIndex}.jpg`;
+        const jpegPath = path.join(jpegDir, jpegName);
+        execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '90', path.join(RENDERS_DIR, slide.filename), '--out', jpegPath], { stdio: 'ignore' });
+        const buffer = fs.readFileSync(jpegPath);
+        const objectPath = `tiktok/${storyId}/${jpegName}`;
+        await uploadBufferToFirebaseStorage({
+          accessToken: googleToken,
+          bucket,
+          objectPath,
+          contentType: 'image/jpeg',
+          buffer,
+        });
+        uploadedPaths.push(objectPath);
+        slideUrls.push(`${MEDIA_BASE_URL}/tiktok-media/${storyId}/${jpegName}`);
+      }
+    } finally {
+      fs.rmSync(jpegDir, { recursive: true, force: true });
     }
 
     const postMode = (process.env.TIKTOK_POST_MODE || 'MEDIA_UPLOAD').toUpperCase();
     const title = String(meta.title || 'WE, HUMANITY').slice(0, 90);
-    const description = String(meta.instagramCaption || meta.title || 'WE, HUMANITY').slice(0, 2200);
+    const description = String(meta.instagramCaption || meta.title || 'WE, HUMANITY').slice(0, 4000);
 
     const body = {
       post_info: {
@@ -265,14 +303,12 @@ async function publishStoryToTikTok(rawStoryId, options = {}) {
     const publishId = initData.data.publish_id;
     const finalStatus = await pollTikTokStatus(publishId, accessToken);
 
-    await Promise.allSettled(
-      uploadedPaths.map((objectPath) =>
-        deleteFromFirebaseStorage({ accessToken: googleToken, bucket, objectPath })
-      )
-    );
+    if (finalStatus !== 'PROCESSING') {
+      await removeTikTokMedia({ accessToken: googleToken, bucket, uploadedPaths });
+    }
 
     const publishedAt = new Date().toISOString();
-    meta.tiktokPublished = true;
+    meta.tiktokPublished = finalStatus !== 'PROCESSING';
     meta.tiktokPublishId = publishId;
     meta.tiktokStatus = finalStatus;
     meta.tiktokPublishedAt = publishedAt;
@@ -281,12 +317,18 @@ async function publishStoryToTikTok(rawStoryId, options = {}) {
     return {
       ok: true,
       alreadyPublished: false,
+      pending: finalStatus === 'PROCESSING',
       storyId,
       publishId,
       status: finalStatus,
       postMode,
       publishedAt,
     };
+  } catch (err) {
+    if (googleToken && bucket && uploadedPaths.length) {
+      await removeTikTokMedia({ accessToken: googleToken, bucket, uploadedPaths });
+    }
+    throw err;
   } finally {
     inFlightTikTok.delete(storyId);
   }
@@ -297,4 +339,7 @@ module.exports = {
   exchangeTikTokCode,
   readTikTokToken,
   publishStoryToTikTok,
+  getValidTikTokAccessToken,
+  pollTikTokStatus,
+  TIKTOK_API_BASE,
 };

@@ -9,9 +9,41 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const RENDERS_DIR = path.join(ROOT_DIR, 'renders');
 const ASSETS_DIR = path.join(ROOT_DIR, 'assets');
 const DEFAULT_IG_USER_ID = '17841414022297284';
+
+/** The Instagram account a story posts to, from its channel. Throws when that channel has none. */
+function instagramAccount(meta) {
+  const channels = require('./channels');
+  const id = channels.channelOf(meta);
+  const { instagram } = channels.credentials(id);
+  if (id === channels.DEFAULT_CHANNEL) {
+    if (!instagram.token) throw new Error('Missing IG_ACCESS_TOKEN in environment or .env');
+    return { userId: instagram.userId || DEFAULT_IG_USER_ID, token: instagram.token };
+  }
+  if (!instagram.token || !instagram.userId) throw new Error(`The account "${id}" has no Instagram connection yet. Add it in Studio's account settings.`);
+  return instagram;
+}
 const GRAPH_API_BASE = 'https://graph.facebook.com/v21.0';
 
 const inFlightPublishes = new Set();
+
+/**
+ * fetch that retries when the connection itself fails ("fetch failed": reset, timeout, DNS), which
+ * happens now and then on this network. HTTP error replies are returned as usual, never retried here.
+ * Use only for requests that are safe to send twice.
+ */
+async function netFetch(url, options = {}, { retries = 3, pauseMs = 2000 } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetch(url, options);
+    } catch (err) {
+      const cause = err.cause?.code || err.cause?.message || err.message;
+      if (attempt > retries) {
+        throw Object.assign(new Error(`Network error reaching ${new URL(url).host} (${cause}) after ${attempt} tries.`), { network: true });
+      }
+      await new Promise((r) => setTimeout(r, pauseMs * attempt));
+    }
+  }
+}
 
 /**
  * Loads KEY=VALUE pairs from `<ROOT_DIR>/.env` into `process.env` without overwriting existing env vars.
@@ -80,7 +112,7 @@ async function getGoogleAccessToken(serviceAccount) {
     .replace(/\+/g, '-')
     .replace(/\//g, '_');
 
-  const res = await fetch('https://oauth2.googleapis.com/token', {
+  const res = await netFetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -118,7 +150,7 @@ async function uploadBufferToFirebaseStorage({ accessToken, bucket, objectPath, 
   const body = Buffer.concat([head, buffer, tail]);
 
   const uploadUrl = `https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(bucket)}/o?uploadType=multipart`;
-  const res = await fetch(uploadUrl, {
+  const res = await netFetch(uploadUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -138,10 +170,259 @@ async function uploadBufferToFirebaseStorage({ accessToken, bucket, objectPath, 
 
 async function deleteFromFirebaseStorage({ accessToken, bucket, objectPath }) {
   const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}`;
-  await fetch(url, {
+  await netFetch(url, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${accessToken}` },
   });
+}
+
+function getPrivateAssetObjectPath(assetId) {
+  const id = String(assetId || '');
+  if (!/^rec[A-Za-z0-9]{10,20}$/.test(id)) {
+    throw new Error('Invalid Airtable Asset record ID');
+  }
+  return `assets/${id}/image`;
+}
+
+async function getPrivateAssetObjectMetadata({ accessToken, bucket, objectPath }) {
+  const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}`;
+  const res = await netFetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (res.status === 404) return null;
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(`Firebase Storage metadata lookup failed (${res.status}): ${payload.error?.message || 'Unknown error'}`);
+  }
+  return payload;
+}
+
+/**
+ * Store a private workflow asset without creating a Firebase download token.
+ * The Airtable Asset record ID is part of the object path, so an upload retry
+ * is idempotent: an identical object is accepted, while different bytes are
+ * never silently written over an existing Asset.
+ */
+async function uploadPrivateAssetToFirebaseStorage({
+  accessToken,
+  bucket,
+  assetId,
+  storyId,
+  slideIndex,
+  filename,
+  contentType,
+  buffer,
+}) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new Error('Firebase Storage upload requires a non-empty Buffer');
+  }
+  const objectPath = getPrivateAssetObjectPath(assetId);
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  const safeFilename = path.basename(String(filename || 'image'));
+  const metadataJson = JSON.stringify({
+    name: objectPath,
+    contentType,
+    metadata: {
+      assetId: String(assetId),
+      storyId: String(storyId || ''),
+      slideIndex: String(slideIndex || ''),
+      filename: safeFilename,
+      sha256,
+      storageProvider: 'firebase-storage',
+    },
+  });
+  const boundary = `----whPrivateBoundary${crypto.randomBytes(12).toString('hex')}`;
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataJson}\r\n--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`,
+    'utf8'
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+  const body = Buffer.concat([head, buffer, tail]);
+  const uploadUrl = new URL(`https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(bucket)}/o`);
+  uploadUrl.searchParams.set('uploadType', 'multipart');
+  uploadUrl.searchParams.set('ifGenerationMatch', '0');
+
+  const res = await netFetch(uploadUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+      'Content-Length': String(body.length),
+    },
+    body,
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (res.status === 412) {
+    const existing = await getPrivateAssetObjectMetadata({ accessToken, bucket, objectPath });
+    if (existing?.metadata?.sha256 === sha256) {
+      return {
+        assetId: String(assetId),
+        objectPath,
+        sha256,
+        size: Number(existing.size || buffer.length),
+        contentType: existing.contentType || contentType,
+        generation: existing.generation || null,
+        alreadyPresent: true,
+      };
+    }
+    throw new Error('A different Firebase Storage object already exists for this Asset; refusing to overwrite it');
+  }
+  if (!res.ok) {
+    throw new Error(`Firebase Storage private upload failed (${res.status}): ${payload.error?.message || 'Unknown error'}`);
+  }
+  return {
+    assetId: String(assetId),
+    objectPath,
+    sha256,
+    size: Number(payload.size || buffer.length),
+    contentType: payload.contentType || contentType,
+    generation: payload.generation || null,
+    alreadyPresent: false,
+  };
+}
+
+async function downloadPrivateAssetFromFirebaseStorage({ accessToken, bucket, assetId }) {
+  const objectPath = getPrivateAssetObjectPath(assetId);
+  const url = `https://storage.googleapis.com/download/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}?alt=media`;
+  const res = await netFetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (res.status === 404) {
+    const err = new Error(`Firebase Storage image not found for Asset ${assetId}`);
+    err.statusCode = 404;
+    throw err;
+  }
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`Firebase Storage download failed (${res.status}): ${detail.slice(0, 300) || 'Unknown error'}`);
+  }
+  return {
+    buffer: Buffer.from(await res.arrayBuffer()),
+    contentType: res.headers.get('content-type') || 'application/octet-stream',
+    size: Number(res.headers.get('content-length') || 0),
+    objectPath,
+  };
+}
+
+function getPrivateStorySlideObjectPath(storyId, runId, slideIndex) {
+  const story = String(storyId || '');
+  const run = String(runId || '');
+  const index = Number(slideIndex);
+  if (!/^rec[A-Za-z0-9]{10,20}$/.test(story)) throw new Error('Invalid Airtable Story record ID');
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(run)) throw new Error('Invalid Firebase image run ID');
+  if (!Number.isInteger(index) || index < 1 || index > 7) throw new Error('Slide Index must be between 1 and 7');
+  return `stories/${story}/runs/${run}/slides/${index}/image`;
+}
+
+function getPrivateStoryManifestObjectPath(storyId) {
+  const story = String(storyId || '');
+  if (!/^rec[A-Za-z0-9]{10,20}$/.test(story)) throw new Error('Invalid Airtable Story record ID');
+  return `stories/${story}/manifest.json`;
+}
+
+function isAllowedPrivateStorageObjectPath(objectPath) {
+  const value = String(objectPath || '');
+  return /^stories\/rec[A-Za-z0-9]{10,20}\/runs\/[A-Za-z0-9_-]{8,80}\/slides\/[1-7]\/image$/.test(value)
+    || /^stories\/rec[A-Za-z0-9]{10,20}\/manifest\.json$/.test(value);
+}
+
+async function getPrivateStorageObjectMetadata({ accessToken, bucket, objectPath }) {
+  if (!isAllowedPrivateStorageObjectPath(objectPath)) throw new Error('Invalid private Firebase Storage object path');
+  const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}`;
+  const res = await netFetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (res.status === 404) return null;
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(`Firebase Storage object lookup failed (${res.status}): ${payload.error?.message || 'Unknown error'}`);
+  }
+  return payload;
+}
+
+async function uploadPrivateStorageObject({
+  accessToken,
+  bucket,
+  objectPath,
+  contentType,
+  buffer,
+  metadata = {},
+  overwrite = false,
+}) {
+  if (!isAllowedPrivateStorageObjectPath(objectPath)) throw new Error('Invalid private Firebase Storage object path');
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new Error('Firebase Storage upload requires a non-empty Buffer');
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  const customMetadata = Object.fromEntries(
+    Object.entries(metadata).map(([key, value]) => [key, String(value)])
+  );
+  customMetadata.sha256 = sha256;
+  const boundary = `----whManifestBoundary${crypto.randomBytes(12).toString('hex')}`;
+  const metadataJson = JSON.stringify({ name: objectPath, contentType, metadata: customMetadata });
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataJson}\r\n--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`,
+    'utf8'
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+  const body = Buffer.concat([head, buffer, tail]);
+  const uploadUrl = new URL(`https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(bucket)}/o`);
+  uploadUrl.searchParams.set('uploadType', 'multipart');
+  if (!overwrite) uploadUrl.searchParams.set('ifGenerationMatch', '0');
+
+  const res = await netFetch(uploadUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+      'Content-Length': String(body.length),
+    },
+    body,
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (res.status === 412 && !overwrite) {
+    const existing = await getPrivateStorageObjectMetadata({ accessToken, bucket, objectPath });
+    if (existing?.metadata?.sha256 === sha256) {
+      return {
+        objectPath,
+        sha256,
+        size: Number(existing.size || buffer.length),
+        contentType: existing.contentType || contentType,
+        generation: existing.generation || null,
+        alreadyPresent: true,
+      };
+    }
+    throw new Error('A different Firebase Storage object already exists at this path; refusing to overwrite it');
+  }
+  if (!res.ok) {
+    throw new Error(`Firebase Storage upload failed (${res.status}): ${payload.error?.message || 'Unknown error'}`);
+  }
+  return {
+    objectPath,
+    sha256,
+    size: Number(payload.size || buffer.length),
+    contentType: payload.contentType || contentType,
+    generation: payload.generation || null,
+    alreadyPresent: false,
+  };
+}
+
+async function downloadPrivateStorageObject({ accessToken, bucket, objectPath }) {
+  if (!isAllowedPrivateStorageObjectPath(objectPath)) throw new Error('Invalid private Firebase Storage object path');
+  const url = `https://storage.googleapis.com/download/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}?alt=media`;
+  const res = await netFetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (res.status === 404) {
+    const err = new Error('Firebase Storage object not found');
+    err.statusCode = 404;
+    throw err;
+  }
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`Firebase Storage download failed (${res.status}): ${detail.slice(0, 300) || 'Unknown error'}`);
+  }
+  const buffer = Buffer.from(await res.arrayBuffer());
+  return {
+    buffer,
+    contentType: res.headers.get('content-type') || 'application/octet-stream',
+    size: buffer.length,
+    objectPath,
+  };
 }
 
 function getSlideFiles(storyId) {
@@ -158,22 +439,27 @@ function getSlideFiles(storyId) {
   return files;
 }
 
-async function graphPost(endpoint, bodyObj) {
-  const res = await fetch(`${GRAPH_API_BASE}${endpoint}`, {
+/** `retry: false` for media_publish: if its reply is lost, the post may already be live. */
+async function graphPost(endpoint, bodyObj, { retry = true } = {}) {
+  const request = {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(bodyObj),
-  });
+  };
+  const res = retry ? await netFetch(`${GRAPH_API_BASE}${endpoint}`, request) : await fetch(`${GRAPH_API_BASE}${endpoint}`, request);
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) {
-    throw new Error(`Instagram API error on ${endpoint}: ${data.error?.message || res.status}`);
+    // `rejected` means Instagram answered and refused, so nothing was created by this call.
+    throw Object.assign(new Error(`Instagram API error on ${endpoint}: ${data.error?.message || res.status}`), {
+      rejected: Boolean(data.error) && res.status < 500,
+    });
   }
   return data;
 }
 
-async function waitForContainerReady(containerId, accessToken, maxAttempts = 12) {
+async function waitForContainerReady(containerId, accessToken, maxAttempts = 12, intervalMs = 2000) {
   for (let i = 0; i < maxAttempts; i++) {
-    const res = await fetch(
+    const res = await netFetch(
       `${GRAPH_API_BASE}/${encodeURIComponent(containerId)}?fields=status_code,status&access_token=${encodeURIComponent(accessToken)}`
     );
     const data = await res.json().catch(() => ({}));
@@ -181,7 +467,7 @@ async function waitForContainerReady(containerId, accessToken, maxAttempts = 12)
     if (data.status_code === 'ERROR' || data.status_code === 'EXPIRED') {
       throw new Error(`Instagram media container ${containerId} failed: ${data.status || data.status_code}`);
     }
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, intervalMs));
   }
   throw new Error(`Timed out waiting for Instagram container ${containerId} to finish processing.`);
 }
@@ -198,8 +484,31 @@ function readStoryMeta(storyId) {
 }
 
 /**
+ * Decides whether a human approval covers the slides as they exist now. Re-rendering a
+ * slide after approval makes the approval stale, because nobody has reviewed that version.
+ * Anything missing or unreadable counts as not approved.
+ */
+function getApprovalState(meta, slideMtimesMs) {
+  if (!meta || meta.approved !== true) return { approved: false, reason: 'not_approved' };
+  const approvedAtMs = Date.parse(meta.approvedAt || '');
+  const mtimes = Array.isArray(slideMtimesMs) ? slideMtimesMs : [];
+  if (!Number.isFinite(approvedAtMs) || !mtimes.length) return { approved: false, reason: 'not_approved' };
+  if (!mtimes.every((mtimeMs) => Number.isFinite(mtimeMs) && mtimeMs <= approvedAtMs)) {
+    return { approved: false, reason: 'changed_since_approval' };
+  }
+  return { approved: true, reason: null };
+}
+
+const APPROVAL_MESSAGES = {
+  not_approved: 'Not published: approve this story in Studio first.',
+  changed_since_approval: 'Not published: the slides changed after approval. Review and approve them again in Studio.',
+};
+
+/**
  * Uploads rendered slides for `storyId` to Firebase Storage and publishes them as an
  * Instagram Carousel via the Meta Graph API. Idempotent unless `force` is true.
+ * Requires a current human approval; `force` does not bypass it. Without one, nothing is
+ * uploaded and the result has `approvalRequired: true`, so WF4 can finish normally.
  */
 async function publishStoryToInstagram(rawStoryId, options = {}) {
   loadDotEnv();
@@ -221,19 +530,33 @@ async function publishStoryToInstagram(rawStoryId, options = {}) {
     };
   }
 
+  const slides = getSlideFiles(storyId);
+  const approval = getApprovalState(
+    meta,
+    slides.map((slide) => fs.statSync(path.join(RENDERS_DIR, slide.filename)).mtimeMs)
+  );
+  if (!approval.approved) {
+    return {
+      ok: false,
+      published: false,
+      approvalRequired: true,
+      reason: approval.reason,
+      message: APPROVAL_MESSAGES[approval.reason],
+      storyId,
+    };
+  }
+
   if (inFlightPublishes.has(storyId)) {
     return { ok: true, inProgress: true, storyId };
   }
 
   inFlightPublishes.add(storyId);
   try {
-    const igAccessToken = process.env.IG_ACCESS_TOKEN || '';
-    if (!igAccessToken) {
-      throw new Error('Missing IG_ACCESS_TOKEN in environment or .env');
-    }
-    const igUserId = process.env.IG_USER_ID || DEFAULT_IG_USER_ID;
+    // The story's own account; an added account never falls back to WE, HUMANITY's.
+    const account = instagramAccount(meta);
+    const igAccessToken = account.token;
+    const igUserId = account.userId;
 
-    const slides = getSlideFiles(storyId);
     if (slides.length < 2) {
       throw new Error(`Instagram carousels require at least 2 rendered PNG/JPEG slides (found ${slides.length} for ${storyId}).`);
     }
@@ -289,7 +612,7 @@ async function publishStoryToInstagram(rawStoryId, options = {}) {
     const published = await graphPost(`/${encodeURIComponent(igUserId)}/media_publish`, {
       creation_id: parent.id,
       access_token: igAccessToken,
-    });
+    }, { retry: false });
 
     // Clean up temporary Firebase Storage objects now that Meta has ingested the carousel
     await Promise.allSettled(
@@ -309,7 +632,7 @@ async function publishStoryToInstagram(rawStoryId, options = {}) {
 
     let permalink = null;
     try {
-      const permRes = await fetch(
+      const permRes = await netFetch(
         `${GRAPH_API_BASE}/${encodeURIComponent(published.id)}?fields=permalink&access_token=${encodeURIComponent(igAccessToken)}`
       );
       const permData = await permRes.json().catch(() => ({}));
@@ -355,5 +678,21 @@ module.exports = {
   getGoogleAccessToken,
   uploadBufferToFirebaseStorage,
   deleteFromFirebaseStorage,
+  getPrivateAssetObjectPath,
+  uploadPrivateAssetToFirebaseStorage,
+  downloadPrivateAssetFromFirebaseStorage,
+  getPrivateStorySlideObjectPath,
+  getPrivateStoryManifestObjectPath,
+  isAllowedPrivateStorageObjectPath,
+  getPrivateStorageObjectMetadata,
+  uploadPrivateStorageObject,
+  downloadPrivateStorageObject,
+  getApprovalState,
+  graphPost,
+  netFetch,
+  waitForContainerReady,
   publishStoryToInstagram,
+  DEFAULT_IG_USER_ID,
+  instagramAccount,
+  GRAPH_API_BASE,
 };

@@ -1,0 +1,153 @@
+{
+ "version": 1,
+ "storyId": "recbRwGdfIQbFs51h",
+ "title": "The Singapore Shophouse Airwell",
+ "pillar": "Form and function",
+ "slides": [
+  {
+   "index": 1,
+   "heading": "How 19th-century builders turned blistering tropical heat into an **air conditioner**",
+   "body": "Discover how colonial Singapore shophouses engineered continuous indoor breezes without using any electricity.",
+   "cta": "",
+   "image": {
+    "file": "s1.png",
+    "width": 1024,
+    "height": 1024,
+    "subject": "View looking straight up through the central vertical airwell of a traditional Singapore shophouse toward the open sky",
+    "aiGenerated": true,
+    "license": "Custom / AI Generated (WE, HUMANITY)",
+    "credit": "Visual synthesis via Gemini Flash Image (WE, HUMANITY)",
+    "creditShort": "AI illustration"
+   },
+   "narration": {
+    "heading": {
+     "file": "n1-heading.wav",
+     "start": 0.3,
+     "seconds": 5.27
+    },
+    "body": {
+     "file": "n1-body.wav",
+     "start": 5.92,
+     "seconds": 7.08
+    },
+    "minSeconds": 13.5
+   }
+  },
+  {
+   "index": 2,
+   "heading": "High colonial taxes created suffocatingly deep **hallway homes**",
+   "body": "After 1822 planning rules, Singapore plots stretched up to 45 meters deep between windowless brick party walls, trapping stagnant tropical heat.",
+   "cta": "",
+   "image": {
+    "file": "s2.jpg",
+    "width": 1846,
+    "height": 1127,
+    "subject": "The 1822 Jackson Plan (Plan of the Town of Singapore) showing the dense, narrow parcel subdivision along street fronts",
+    "aiGenerated": false,
+    "license": "Public domain",
+    "credit": "\"Plan of the Town of Singapore (1822) by Lieutenant Philip Jackson original.jpg\" by Lieutenant Philip Jackson, public domain, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Plan_of_the_Town_of_Singapore_(1822)_by_Lieutenant_Philip_Jackson_original.jpg).",
+    "creditShort": "Lieutenant Philip Jackson · Public domain"
+   },
+   "narration": {
+    "heading": {
+     "file": "n2-heading.wav",
+     "start": 0.3,
+     "seconds": 4.22
+    },
+    "body": {
+     "file": "n2-body.wav",
+     "start": 4.87,
+     "seconds": 10.05
+    },
+    "minSeconds": 15.5
+   }
+  },
+  {
+   "index": 3,
+   "heading": "Carving a **vertical chimney** harnessed the sun",
+   "body": "Builders cut unroofed airwells through the core. Blistering overhead sun heated rising air, pulling cooler street breezes across ground-floor louvers.",
+   "cta": "",
+   "image": {
+    "file": "s3.png",
+    "width": 1024,
+    "height": 1024,
+    "subject": "Architectural cross-section drawing of a Southeast Asian shophouse demonstrating the solar chimney and stack ventilation effect",
+    "aiGenerated": true,
+    "license": "Custom / AI Generated (WE, HUMANITY)",
+    "credit": "Visual synthesis via Gemini Flash Image (WE, HUMANITY)",
+    "creditShort": "AI illustration"
+   },
+   "narration": {
+    "heading": {
+     "file": "n3-heading.wav",
+     "start": 0.3,
+     "seconds": 2.72
+    },
+    "body": {
+     "file": "n3-body.wav",
+     "start": 3.37,
+     "seconds": 8.97
+    },
+    "minSeconds": 12.9
+   }
+  },
+  {
+   "index": 4,
+   "heading": "The courtyard floor was an evaporative engine",
+   "body": "Monsoon downpours drained over stone paving, naturally **chilling incoming drafts** before 2010s NUS airflow simulations confirmed circulation in dead calm.",
+   "cta": "",
+   "image": {
+    "file": "s4.png",
+    "width": 1024,
+    "height": 1024,
+    "subject": "Ground-floor base of a conserved shophouse airwell showing perimeter drainage gutters, stone floor, and louvered screens",
+    "aiGenerated": true,
+    "license": "Custom / AI Generated (WE, HUMANITY)",
+    "credit": "Visual synthesis via Gemini Flash Image (WE, HUMANITY)",
+    "creditShort": "AI illustration"
+   },
+   "narration": {
+    "heading": {
+     "file": "n4-heading.wav",
+     "start": 0.3,
+     "seconds": 2.67
+    },
+    "body": {
+     "file": "n4-body.wav",
+     "start": 3.32,
+     "seconds": 9.77
+    },
+    "minSeconds": 13.6
+   }
+  },
+  {
+   "index": 5,
+   "heading": "True climate resilience begins with **intentional absence**",
+   "body": "Passive cooling requires carving out empty space to let nature circulate, rather than relying solely on mechanical power.",
+   "cta": "Follow @by.wehumanity",
+   "image": {
+    "file": "s5.png",
+    "width": 1024,
+    "height": 1024,
+    "subject": "Daylit interior of a conserved historic shophouse centered around the open-air courtyard",
+    "aiGenerated": true,
+    "license": "Custom / AI Generated (WE, HUMANITY)",
+    "credit": "Visual synthesis via Gemini Flash Image (WE, HUMANITY)",
+    "creditShort": "AI illustration"
+   },
+   "narration": {
+    "heading": {
+     "file": "n5-heading.wav",
+     "start": 0.3,
+     "seconds": 3.45
+    },
+    "body": {
+     "file": "n5-body.wav",
+     "start": 4.1,
+     "seconds": 7.32
+    },
+    "minSeconds": 12
+   }
+  }
+ ]
+}

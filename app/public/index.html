@@ -11,14 +11,19 @@
   <div class="studio-shell">
     <header class="studio-header">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">WH</span>
+        <button type="button" class="brand-mark" id="brand-logo-btn" title="Account logo: click to make or change it" aria-label="Account logo">WH</button>
         <div>
           <h1>WE, HUMANITY Studio</h1>
           <p class="subtitle">Preview generated carousels &amp; trigger n8n workflows</p>
         </div>
       </div>
       <div class="header-actions">
+        <label class="channel-picker">
+          <span>Account</span>
+          <select id="channel-select" aria-label="Account"></select>
+        </label>
         <a id="connect-tiktok-btn" class="btn btn-secondary" href="/api/tiktok/auth" hidden>Connect TikTok</a>
+        <button type="button" id="phone-btn" class="btn btn-secondary" hidden>Phone</button>
         <button type="button" id="refresh-btn" class="btn btn-secondary">Refresh</button>
       </div>
     </header>
@@ -41,6 +46,17 @@
             </select>
           </label>
           <label class="control-field">
+            <span>Era</span>
+            <select id="era-select">
+              <option value="">Any era</option>
+              <option value="Ancient (before 500 CE)">Ancient (before 500 CE)</option>
+              <option value="Medieval and early modern (500 to 1750)">Medieval &amp; early modern (500–1750)</option>
+              <option value="Industrial age (1750 to 1900)">Industrial age (1750–1900)</option>
+              <option value="20th century (1900 to 1999)">20th century (1900–1999)</option>
+              <option value="Contemporary (2000 to today)">Contemporary (2000–today)</option>
+            </select>
+          </label>
+          <label class="control-field">
             <span>Custom topic (optional)</span>
             <input type="text" id="custom-subject-input" placeholder="e.g. Susan Kare Macintosh Icons">
           </label>
@@ -52,6 +68,12 @@
         <div class="pipeline-progress" id="pipeline-progress">
           <progress id="pipeline-bar" max="4" value="0" aria-label="Pipeline progress"></progress>
           <p class="pipeline-summary" id="pipeline-summary">Ready to run WF2 → WF3c → WF4.</p>
+          <p class="pipeline-runner-warning" id="pipeline-runner-warning" hidden></p>
+          <p class="pipeline-last-completed" id="pipeline-last-completed" hidden></p>
+          <div class="pipeline-recovery" id="pipeline-recovery" hidden>
+            <p id="pipeline-recovery-note"></p>
+            <a id="pipeline-open-n8n" class="btn btn-secondary" href="http://127.0.0.1:5678/executions" target="_blank" rel="noreferrer">Inspect in n8n</a>
+          </div>
           <details class="pipeline-error-details" id="pipeline-error-details" hidden>
             <summary>Show error details</summary>
             <pre class="pipeline-error-log" id="pipeline-error-log"></pre>
@@ -95,9 +117,11 @@
         <div class="tabs">
           <div class="tablist" focusgroup="tablist nomemory" aria-label="Social platform previews">
             <button type="button" id="tab-ig" role="tab" aria-selected="true" focusgroupstart>Instagram</button>
+            <button type="button" id="tab-video" role="tab" aria-selected="false">Video</button>
             <button type="button" id="tab-flow" role="tab" aria-selected="false">Google Flow Reel</button>
             <button type="button" id="tab-li" role="tab" aria-selected="false">LinkedIn</button>
             <button type="button" id="tab-x" role="tab" aria-selected="false">X Thread</button>
+            <button type="button" id="tab-performance" role="tab" aria-selected="false">Performance</button>
           </div>
 
           <div class="tabpanels-stack">
@@ -107,7 +131,7 @@
                   <div class="ig-card-header">
                     <div class="avatar" aria-hidden="true">WH</div>
                     <div class="ig-handle">
-                      <strong>by.wehumanity</strong>
+                      <strong id="ig-preview-handle">by.wehumanity</strong>
                       <span id="ig-pillar-sub">Design &amp; Engineering</span>
                     </div>
                     <div class="ig-header-actions">
@@ -153,6 +177,49 @@
                   <h3>Image Credits</h3>
                   <ul class="credits-list" id="credits-list"></ul>
                 </aside>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="tab-video" hidden="until-found">
+              <div class="panel-body video-grid">
+                <div class="video-stage">
+                  <video id="video-player" controls playsinline preload="metadata" hidden></video>
+                  <p id="video-empty" class="video-empty"></p>
+                </div>
+                <article class="social-doc-card video-card" aria-label="Story video">
+                  <h3>Story video (9:16)</h3>
+                  <p id="video-status" class="video-status" role="status" aria-live="polite"></p>
+                  <progress id="video-progress" max="100" hidden></progress>
+                  <div class="video-actions">
+                    <button type="button" id="video-generate-btn" class="btn btn-primary">Generate Video</button>
+                    <button type="button" id="video-stop-btn" class="btn btn-danger" hidden>Stop</button>
+                    <button type="button" id="video-approve-btn" class="btn btn-primary" hidden>Approve Video</button>
+                    <a id="video-download-btn" class="btn btn-secondary" href="#" hidden>Download MP4</a>
+                    <button type="button" id="video-tt-btn" class="btn btn-secondary" hidden>Send to TikTok</button>
+                    <button type="button" id="video-ig-btn" class="btn btn-secondary" hidden>Publish Reel</button>
+                  </div>
+                  <p id="video-feedback" class="video-feedback" role="status" aria-live="polite"></p>
+                  <div id="video-review" hidden>
+                    <h4>Check before approving</h4>
+                    <ul id="video-review-list" class="video-list"></ul>
+                    <h4>Image credits</h4>
+                    <ul id="video-credits" class="video-list"></ul>
+                    <div class="caption-toolbar">
+                      <h4>Caption</h4>
+                      <span class="copy">
+                        <button type="button" class="copy-button" command="--copy" commandfor="video-caption" aria-label="Copy video caption">
+                          <span aria-hidden="true">Copy</span>
+                        </button>
+                        <span class="tip" role="status"></span>
+                      </span>
+                    </div>
+                    <pre class="caption-text" id="video-caption"></pre>
+                  </div>
+                  <div id="video-problems" hidden>
+                    <h4>Failed checks</h4>
+                    <ul id="video-problem-list" class="video-list"></ul>
+                  </div>
+                </article>
               </div>
             </div>
 
@@ -224,11 +291,266 @@
                 </article>
               </div>
             </div>
+
+            <div role="tabpanel" aria-labelledby="tab-performance" hidden="until-found">
+              <div class="panel-body performance-grid">
+                <article class="social-doc-card performance-entry-card" aria-label="Record post performance">
+                  <div class="performance-intro">
+                    <h3>Post performance</h3>
+                    <p>Instagram and TikTok stats are collected automatically 24 hours and 7 days after posting. TikTok saves and follows aren't available through its API; add them by hand if you want them.</p>
+                  </div>
+                  <div class="performance-auto">
+                    <p id="performance-auto-status" class="performance-helper" role="status" aria-live="polite">Checking automatic stats…</p>
+                    <button type="button" class="btn btn-secondary" id="performance-refresh-btn">Check now</button>
+                  </div>
+                  <form id="performance-form" class="performance-form">
+                    <div class="performance-select-row">
+                      <label class="control-field">
+                        <span>Platform</span>
+                        <select id="performance-platform" name="platform">
+                          <option value="instagram">Instagram</option>
+                          <option value="tiktok">TikTok</option>
+                        </select>
+                      </label>
+                      <label class="control-field">
+                        <span>Checkpoint</span>
+                        <select id="performance-window" name="window">
+                          <option value="24h">24 hours</option>
+                          <option value="7d">7 days</option>
+                        </select>
+                      </label>
+                      <label class="control-field">
+                        <span>Cover hook style</span>
+                        <select id="performance-hook" name="hookStyle">
+                          <option value="">Choose if known</option>
+                          <option value="artifact-mystery">Artifact mystery</option>
+                          <option value="constraint-first">Constraint first</option>
+                          <option value="counterintuitive">Counterintuitive fact</option>
+                          <option value="design-lesson">Design lesson</option>
+                          <option value="other">Other</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div class="performance-metrics-grid">
+                      <label class="control-field">
+                        <span id="performance-reach-label">Reach</span>
+                        <input id="performance-reach" name="reach" type="number" min="0" step="1" required inputmode="numeric">
+                      </label>
+                      <label class="control-field">
+                        <span>Likes</span>
+                        <input name="likes" type="number" min="0" step="1" inputmode="numeric">
+                      </label>
+                      <label class="control-field">
+                        <span>Comments</span>
+                        <input name="comments" type="number" min="0" step="1" inputmode="numeric">
+                      </label>
+                      <label class="control-field">
+                        <span id="performance-saves-label">Saves</span>
+                        <input name="saves" type="number" min="0" step="1" inputmode="numeric">
+                      </label>
+                      <label class="control-field">
+                        <span>Shares</span>
+                        <input name="shares" type="number" min="0" step="1" inputmode="numeric">
+                      </label>
+                      <label class="control-field">
+                        <span>Profile visits</span>
+                        <input name="profileVisits" type="number" min="0" step="1" inputmode="numeric">
+                      </label>
+                      <label class="control-field">
+                        <span>Follows</span>
+                        <input name="follows" type="number" min="0" step="1" inputmode="numeric">
+                      </label>
+                    </div>
+                    <label class="control-field">
+                      <span>Notes (optional)</span>
+                      <textarea id="performance-notes" name="notes" rows="2" maxlength="500" placeholder="Context for this checkpoint"></textarea>
+                    </label>
+                    <div class="performance-form-footer">
+                      <p class="performance-helper">Saving again replaces this platform/checkpoint entry; 24-hour and 7-day data stay separate.</p>
+                      <button type="submit" class="btn btn-primary" id="save-performance-btn">Save metrics</button>
+                    </div>
+                    <p class="performance-feedback" id="performance-feedback" role="status" aria-live="polite"></p>
+                  </form>
+                </article>
+                <aside class="social-doc-card performance-summary-card" aria-label="Performance summary">
+                  <h3>What’s working</h3>
+                  <p id="performance-insights" class="performance-insights"></p>
+                  <h3>Saved checkpoints</h3>
+                  <div id="performance-snapshots" class="performance-snapshots"></div>
+                </aside>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </main>
   </div>
+
+  <dialog class="account-wizard" id="account-wizard" aria-labelledby="wizard-title">
+    <div class="wizard-shell">
+      <header class="wizard-head">
+        <h2 id="wizard-title">Add an account</h2>
+        <button type="button" class="btn btn-secondary" id="wizard-close">Close</button>
+      </header>
+      <ol class="wizard-steps" id="wizard-steps">
+        <li>Basics</li><li>Profile</li><li>Instagram</li><li>TikTok</li><li>Airtable</li><li>Done</li>
+      </ol>
+
+      <section class="wizard-step" data-step="1">
+        <p>Each account has its own niche, voice and look, but uses the same pipeline: a researched story, a carousel and a narrated video.</p>
+        <label class="control-field"><span>Account name</span><input id="wz-name" maxlength="60" placeholder="e.g. Food Lore"></label>
+        <label class="control-field"><span>Handle (without @)</span><input id="wz-handle" maxlength="60" placeholder="e.g. food.lore"></label>
+        <label class="control-field"><span>Niche and audience</span><textarea id="wz-niche" rows="3" maxlength="600" placeholder="What the stories are about, and who they're for"></textarea></label>
+        <label class="control-field"><span>Content source (optional)</span><input id="wz-source" maxlength="300" placeholder="e.g. news.ycombinator.com, or a site's RSS feed"></label>
+        <div class="wizard-actions"><button type="button" class="btn btn-secondary" id="wz-source-test">Test source</button></div>
+        <p class="wizard-result" id="wz-source-result" role="status"></p>
+        <p class="performance-helper">With a source, each new story is picked from its current items (Hacker News: the front page, ranked by points and comments). Without one, stories are researched from scratch like WE, HUMANITY's.</p>
+        <div class="wizard-actions">
+          <button type="button" class="btn btn-primary" id="wz-draft">Draft profile with AI</button>
+          <button type="button" class="btn btn-secondary" id="wz-manual">Write it myself</button>
+        </div>
+        <p class="performance-helper">The AI draft is one Gemini request, paid from your Google Cloud credits. You can edit everything before saving.</p>
+      </section>
+
+      <section class="wizard-step" data-step="2">
+        <label class="control-field"><span>Account ID (lowercase letters and digits)</span><input id="wz-id" maxlength="31"></label>
+        <label class="control-field"><span>Series description (used in prompts; starts with &ldquo;a series about&rdquo;)</span><textarea id="wz-description" rows="2" maxlength="400"></textarea></label>
+        <label class="control-field"><span>Categories (one per line)</span><textarea id="wz-pillars" rows="2"></textarea></label>
+        <label class="control-field"><span>Sub-themes (one per line: Name: examples)</span><textarea id="wz-subthemes" rows="4"></textarea></label>
+        <label class="control-field"><span>Eras (optional, one per line)</span><textarea id="wz-eras" rows="2"></textarea></label>
+        <label class="control-field"><span>Spoken outro at the end of each video</span><input id="wz-outro" maxlength="200"></label>
+        <label class="control-field"><span>Narrator voice</span><select id="wz-voice"></select></label>
+        <label class="control-field"><span>Narration style (how the narrator delivers it; empty uses WE, HUMANITY's)</span><textarea id="wz-voice-style" rows="3" maxlength="400"></textarea></label>
+        <div class="wizard-actions">
+          <button type="button" class="btn btn-secondary" id="wz-voice-preview">Preview voice</button>
+          <audio id="wz-voice-audio" controls hidden></audio>
+        </div>
+        <p class="wizard-result" id="wz-voice-result" role="status"></p>
+        <label class="control-field"><span>Daily scheduled story</span><select id="wz-schedule"><option value="off">Off: only when I press Generate</option><option value="daily">On: take turns in the daily run</option></select></label>
+        <details class="wizard-details">
+          <summary>Prompt wording (advanced)</summary>
+          <div id="wz-prompt-fields"></div>
+        </details>
+        <div class="wizard-actions"><button type="button" class="btn btn-primary" id="wz-save">Save account</button></div>
+      </section>
+
+      <section class="wizard-step" data-step="3">
+        <p>Connect the account's Instagram (a Business or Creator account linked to a Facebook Page). In the Meta developer app, generate a token that includes <code>instagram_basic</code>, <code>instagram_content_publish</code>, <code>pages_show_list</code>, <code>pages_read_engagement</code> and <code>instagram_manage_insights</code> (for stats), and use a long-lived or system-user token.</p>
+        <label class="control-field"><span>Instagram user ID (the business account ID)</span><input id="wz-ig-user" inputmode="numeric" maxlength="25"></label>
+        <label class="control-field"><span>Access token</span><input id="wz-ig-token" type="password" autocomplete="off"></label>
+        <div class="wizard-actions"><button type="button" class="btn btn-primary" id="wz-ig-test">Test and save</button></div>
+        <p class="wizard-result" id="wz-ig-result" role="status"></p>
+        <p class="performance-helper">Saved only on this Mac, in a private file; Studio never shows the token again.</p>
+      </section>
+
+      <section class="wizard-step" data-step="4">
+        <p>Connect the account's TikTok. First sign in to <strong>that</strong> TikTok account in your browser (and out of WE, HUMANITY's), then connect. It opens in a new tab; come back here afterwards.</p>
+        <div class="wizard-actions">
+          <a class="btn btn-primary" id="wz-tt-connect" target="_blank" rel="noopener">Connect TikTok</a>
+          <button type="button" class="btn btn-secondary" id="wz-tt-check">Check connection</button>
+        </div>
+        <p class="wizard-result" id="wz-tt-result" role="status"></p>
+        <details class="wizard-details" id="wz-tt-app">
+          <summary>Use this account's own TikTok app (optional)</summary>
+          <p>By default the account signs in through WE, HUMANITY's TikTok app. If you made a separate app for it in the TikTok developer portal, enter its keys here <strong>before</strong> connecting.</p>
+          <label class="control-field"><span>Client key</span><input id="wz-tt-key" autocomplete="off" maxlength="64"></label>
+          <label class="control-field"><span>Client secret</span><input id="wz-tt-secret" type="password" autocomplete="off"></label>
+          <label class="control-field"><span>Redirect address (as registered in the app)</span><input id="wz-tt-redirect" placeholder="https://youraccount.web.app/callback.html"></label>
+          <div class="wizard-actions"><button type="button" class="btn btn-secondary" id="wz-tt-app-save">Save app keys</button></div>
+          <p class="wizard-result" id="wz-tt-app-result" role="status"></p>
+        </details>
+      </section>
+
+      <section class="wizard-step" data-step="5">
+        <p>Stories remember their account in Airtable. In both the <strong>Backlog</strong> and the <strong>Stories</strong> tables, add a field named <code>Channel</code> of type <em>Single line text</em> (leave it empty on existing records: empty means WE, HUMANITY). This is needed once, for all accounts.</p>
+        <label class="wizard-check"><input type="checkbox" id="wz-airtable"> The Channel field exists in both tables</label>
+      </section>
+
+      <section class="wizard-step" data-step="6">
+        <ul class="wizard-summary" id="wz-summary"></ul>
+        <p>To give the account a logo, click the logo square at the top left of Studio (or choose <strong>Logo…</strong> in the account picker).</p>
+        <p>To make a first story, switch to the account and press <strong>Generate Story &amp; Carousel</strong>. That uses Gemini (your credits); generating its video afterwards uses one video-agent run on your Claude plan.</p>
+        <div class="wizard-actions"><button type="button" class="btn btn-primary" id="wz-switch">Switch to this account</button></div>
+      </section>
+
+      <footer class="wizard-foot">
+        <p class="wizard-msg" id="wizard-msg" role="status" aria-live="polite"></p>
+        <div class="wizard-actions">
+          <button type="button" class="btn btn-secondary" id="wizard-back">Back</button>
+          <button type="button" class="btn btn-secondary" id="wizard-next">Next</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog class="account-wizard brand-dialog" id="brand-dialog" aria-labelledby="brand-title">
+    <div class="wizard-shell">
+      <header class="wizard-head">
+        <h2 id="brand-title">Brand guide</h2>
+        <button type="button" class="btn btn-secondary" id="brand-close">Close</button>
+      </header>
+      <p class="brand-intro">The account's colours, fonts and tone. Carousels and videos use them, so each account has its own look. Without a guide, an account looks like WE, HUMANITY.</p>
+      <div class="wizard-actions">
+        <button type="button" class="btn btn-primary" id="brand-draft">Draft with AI</button>
+        <button type="button" class="btn btn-secondary" id="brand-from-wh">Start from WE, HUMANITY's look</button>
+      </div>
+      <div class="brand-grid">
+        <div class="brand-form">
+          <div id="brand-colors" class="brand-colors"></div>
+          <label class="control-field"><span>Heading font</span><select id="brand-heading-font"></select></label>
+          <label class="control-field"><span>Body font</span><select id="brand-body-font"></select></label>
+          <label class="control-field"><span>Tone (a few words, comma-separated)</span><input id="brand-tone" maxlength="200"></label>
+          <label class="control-field"><span>Do (one per line)</span><textarea id="brand-dos" rows="3"></textarea></label>
+          <label class="control-field"><span>Don't (one per line)</span><textarea id="brand-donts" rows="3"></textarea></label>
+        </div>
+        <div class="brand-preview" aria-label="Preview">
+          <div class="bp-label">Carousel cover</div>
+          <div class="bp-cover" id="bp-cover"><div class="bp-cover-label"></div><div class="bp-photo"></div><div class="bp-cover-heading">A rogue Rust driver just unlocked locked chips</div></div>
+          <div class="bp-label">Carousel card</div>
+          <div class="bp-card-wrap" id="bp-card"><div class="bp-card"><div class="bp-card-heading">How the driver works</div><div class="bp-card-body">It rewrites the old code in Rust and <b>raises the memory clock</b>.</div><div class="bp-card-handle"></div></div></div>
+          <div class="bp-label">Video frame</div>
+          <div class="bp-video" id="bp-video"><div class="bp-video-head"><span class="bp-video-name"></span><span>1 / 5</span></div><div class="bp-video-bar"><i></i></div><div class="bp-video-photo"></div><div class="bp-video-heading">Wait, really?</div><div class="bp-video-body">Yes: the speed-up was <b>26 percent</b>.</div></div>
+        </div>
+      </div>
+      <footer class="wizard-foot">
+        <p class="wizard-msg" id="brand-msg" role="status" aria-live="polite"></p>
+        <div class="wizard-actions">
+          <button type="button" class="btn btn-secondary" id="brand-download">Download guide</button>
+          <button type="button" class="btn btn-primary" id="brand-save">Save brand guide</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
+
+  <button type="button" class="btn btn-primary to-stories" id="to-stories-btn" hidden>↑ Stories</button>
+
+  <dialog class="account-wizard" id="phone-dialog" aria-labelledby="phone-title">
+    <div class="wizard-shell">
+      <header class="wizard-head">
+        <h2 id="phone-title">Open Studio on your phone</h2>
+        <button type="button" class="btn btn-secondary" id="phone-close">Close</button>
+      </header>
+      <div id="phone-body" class="logo-body"></div>
+    </div>
+  </dialog>
+
+  <dialog class="account-wizard" id="logo-dialog" aria-labelledby="logo-title">
+    <div class="wizard-shell">
+      <header class="wizard-head">
+        <h2 id="logo-title">Account logo</h2>
+        <button type="button" class="btn btn-secondary" id="logo-close">Close</button>
+      </header>
+      <section class="logo-body">
+        <p>Generate a logo to use as the account's profile picture. It is a simple symbol without words (AI images often misspell text), made to read well small and cropped to a circle.</p>
+        <label class="control-field"><span>Style hint (optional)</span><input id="wz-logo-style" maxlength="300" placeholder="e.g. a tiny friendly robot reading a newspaper, teal and orange"></label>
+        <div class="wizard-actions"><button type="button" class="btn btn-primary" id="wz-logo-generate">Generate a logo</button></div>
+        <p class="wizard-result" id="wz-logo-result" role="status"></p>
+        <div class="logo-grid" id="wz-logo-options"></div>
+        <p class="performance-helper">Each option is one Gemini image from your Google Cloud credits (a few cents). Generate as many as you like, then choose one. Studio's header shows the chosen logo.</p>
+      </section>
+
+    </div>
+  </dialog>
 
   <dialog class="lightbox-dialog" id="slide-lightbox" aria-label="Slide preview">
     <div class="lightbox-bar">
@@ -249,4 +571,3 @@
   <script type="module" src="/app.js"></script>
 </body>
 </html>
-

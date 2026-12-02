@@ -1,11 +1,11 @@
 [
   {
-    "updatedAt": "2026-11-11T08:08:19.433Z",
+    "updatedAt": "2026-11-18T09:05:02.000Z",
     "createdAt": "2026-11-10T09:05:20.916Z",
     "id": "Bnv0SFCD8oerXXhs",
     "name": "WH - WF3c Research Slide Images",
     "description": null,
-    "active": false,
+    "active": true,
     "isArchived": false,
     "nodes": [
       {
@@ -57,7 +57,7 @@
       },
       {
         "parameters": {
-          "jsCode": "const s=$json; const prompt=\"You are planning the slides (between 4 and 7 slides) of a social carousel for WE, HUMANITY, a reverent but not stuffy series about human creativity, design and craftsmanship across both physical artifacts and digital/information design.\\n\\nStory title: {{title}}\\nPillar: {{pillar}}\\nGlance: {{glance}}\\nExplore: {{explore}}\\nDeep dive: {{deep_dive}}\\nRemember: {{remember}}\\n\\nRules:\\n- Between 4 and 7 slides: choose the count that best fits the story's distinct visual beats without padding. Follow a natural constraint-to-takeaway arc: Slide 1 (cover hook), Slide 2 (the hard constraint / historical context), Slide 3-N-1 (the exact mechanism, craft, or interface decision), and Final Slide (what it means / legacy).\\n- PREFER REAL ARCHIVAL PHOTOS ON EVERY SLIDE: Every slide MUST target a real, existing, photographed museum object, fragment, hardware specimen, interface sheet, or historical landmark on Wikimedia Commons or Openverse so all slides use authentic archival photography rather than AI synthesis whenever possible. Never request unphotographed hypothetical objects or generic stone slabs that force AI fallbacks when multiple views or fragments of the primary artifact exist in museum collections.\\n- REAL PHOTOS OF THE HERO ARTIFACT ON COVER & FINAL SLIDE: Slide 1 (cover) and the final slide (remember) MUST target the story's primary artifact, vessel, structure, hardware unit, or close-up detail itself with canonical English museum/archive search_queries. NEVER target a generic building exterior, storefront window, or unrelated café/street scene for the final slide.\\n- BRIGHT, CLEAR VISUALS: Favor bright, well-lit, recognizable views where structural or interface details are clearly visible — NEVER dark, muddy, silhouetted, or generic landscape textures.\\n- Give 2–3 `search_queries` that would find that exact subject on Wikimedia Commons (short, specific, English, using museum names or catalog terms where helpful, e.g. \\\"Antikythera Mechanism NAMA\\\", \\\"Antikythera Fragment C\\\").\\n- Do not invent facts. Do not write slide text or captions.\\n- Flag anything you are unsure exists as `\\\"verify\\\": true`.\\n\\nReturn ONLY JSON in this shape:\\n{\\\"slides\\\":[{\\\"slide_index\\\":1,\\\"slide_type\\\":\\\"cover|object|person|process|detail|remember\\\",\\\"subject\\\":\\\"...\\\",\\\"search_queries\\\":[\\\"...\\\",\\\"...\\\"],\\\"note\\\":\\\"\\\",\\\"verify\\\":false}, ... 4 to 7 items]}\\n\";return [{json:{...s,planningPrompt:prompt.replace(\"{{title}}\",s.Title).replace(\"{{pillar}}\",s.Pillar).replace(\"{{glance}}\",s.Glance).replace(\"{{explore}}\",s.Explore).replace(\"{{deep_dive}}\",s[\"Deep Dive\"]).replace(\"{{remember}}\",s.Remember)}}];"
+          "jsCode": "const s = $json;\n// The account this story is for. Its wording comes from the account's profile in Studio.\nconst CHANNEL_ID = String(s.Channel || 'wehumanity');\nconst CH = await (this || globalThis).helpers.httpRequest({ url: 'http://127.0.0.1:5695/api/channels/' + encodeURIComponent(CHANNEL_ID) + '/prompt', json: true, timeout: 15000 })\n  .catch((e) => { throw new Error('Could not load the account \"' + CHANNEL_ID + '\" from Studio. Is Studio running? ' + e.message); });\nconst fill = (x) => String(x).replace(/⟦(\\w+)⟧/g, (m, k) => (Object.prototype.hasOwnProperty.call(CH.text, k) ? CH.text[k] : m));\nconst factualMode = s.editorialMode === 'factual-explainer-4';\nconst countRule = factualMode\n  ? 'Plan exactly 4 slides. Use this factual explainer order: (1) identify the subject, date and place; (2) explain the main visual encoding; (3) explain a second data layer or mechanism; (4) summarize what the artifact combines or demonstrates. Do not create a dramatic narrative arc.'\n  : 'Plan between 4 and 7 slides. Follow a natural constraint-to-takeaway arc: Slide 1 (cover hook), Slide 2 (the hard constraint / historical context), Slide 3-N-1 (the exact mechanism, craft, or interface decision), and Final Slide (what it means / legacy).';\nconst prompt = [\n  '⟦plannerIntro⟧',\n  factualMode ? 'Editorial mode: factual explainer. Use neutral, precise, instructional framing. Avoid drama, metaphors, suspense, emotional claims and invented motives.' : '',\n  countRule,\n  '',\n  'Story title: ' + (s.Title || ''),\n  'Pillar: ' + (s.Pillar || ''),\n  'Glance: ' + (s.Glance || ''),\n  'Explore: ' + (s.Explore || ''),\n  'Deep dive: ' + (s['Deep Dive'] || ''),\n  'Remember: ' + (s.Remember || ''),\n  '',\n  '- For each slide, identify a real, specific visual subject and provide 2–3 concise English search queries for Wikimedia Commons or Openverse.',\n  '- Prefer clear archival photographs, original diagrams, maps, interfaces or documented objects. Do not request generic illustrative scenes when the primary artifact can be shown.',\n  '- Do not invent facts or write slide copy. Flag uncertain subjects with \"verify\": true.',\n  '',\n  'Return ONLY JSON in this shape:',\n  factualMode\n    ? '{\"slides\":[{\"slide_index\":1,\"slide_type\":\"cover|object|person|process|detail|remember\",\"subject\":\"...\",\"search_queries\":[\"...\",\"...\"],\"note\":\"\",\"verify\":false}, ... exactly 4 items]}'\n    : '{\"slides\":[{\"slide_index\":1,\"slide_type\":\"cover|object|person|process|detail|remember\",\"subject\":\"...\",\"search_queries\":[\"...\",\"...\"],\"note\":\"\",\"verify\":false}, ... 4 to 7 items]}'\n].filter(Boolean).join('\\n');\nreturn [{ json: { ...s, planningPrompt: fill(prompt) } }];"
         },
         "id": "d68da0be-fd66-4733-802d-826c7e62217d",
         "name": "Build Planning Prompt",
@@ -107,7 +107,7 @@
       },
       {
         "parameters": {
-          "jsCode": "const x=$input.first().json;\nlet p=x;\nif(!Array.isArray(x)&&!x.slides){\nconst raw=(x.content?.parts?.map(p=>p.text||\"\").join(\"\")||x.text||x.output||\"\").replace(/```(?:json)?/g,\"\").trim();\np=JSON.parse(raw);\n}\nconst slides=Array.isArray(p)?p:p.slides;\nif(!Array.isArray(slides)||slides.length<4||slides.length>7)throw new Error(\"Invalid slide plan: expected 4 to 7 slides\");\nconst seen=new Set();\nreturn slides.map((s,i)=>{if(!Number.isInteger(s.slide_index)||s.slide_index<1||s.slide_index>slides.length||seen.has(s.slide_index)||!s.subject||!s.slide_type||!Array.isArray(s.search_queries)||s.search_queries.length<2||s.search_queries.length>3||s.search_queries.some(q=>typeof q!==\"string\"||!q.trim()))throw new Error(\"Invalid slide plan entry \"+(i+1));seen.add(s.slide_index);return {json:s,pairedItem:{item:0}};});"
+          "jsCode": "const x = $input.first().json;\nlet parsed = x;\nif (!Array.isArray(x) && !x.slides) {\n  const raw = (x.content?.parts?.map(p => p.text || '').join('') || x.text || x.output || '').replace(/```(?:json)?/g, '').trim();\n  parsed = JSON.parse(raw);\n}\nconst slides = Array.isArray(parsed) ? parsed : parsed.slides;\nconst profile = $('Resolve Carousel Profile').first().json || {};\nconst factualMode = profile.mode === 'factual-explainer-4';\nif (!Array.isArray(slides) || (factualMode ? slides.length !== 4 : slides.length < 4 || slides.length > 7)) {\n  throw new Error(factualMode ? 'Invalid factual-explainer plan: expected exactly 4 slides' : 'Invalid slide plan: expected 4 to 7 slides');\n}\nconst seen = new Set();\nreturn slides.map((s, i) => {\n  if (!Number.isInteger(s.slide_index) || s.slide_index < 1 || s.slide_index > slides.length || seen.has(s.slide_index)\n    || !s.subject || !s.slide_type || !Array.isArray(s.search_queries) || s.search_queries.length < 2 || s.search_queries.length > 3\n    || s.search_queries.some(q => typeof q !== 'string' || !q.trim())) throw new Error('Invalid slide plan entry ' + (i + 1));\n  seen.add(s.slide_index);\n  return { json: s, pairedItem: { item: 0 } };\n});"
         },
         "id": "b32afe51-6f57-423a-a23c-0294011e70c4",
         "name": "Validate Plan",
@@ -158,7 +158,7 @@
                 "responseFormat": "json"
               }
             },
-            "timeout": 8000
+            "timeout": 20000
           }
         },
         "id": "21f74cfc-0dea-475c-aef1-e689f2cd592b",
@@ -170,7 +170,7 @@
           -64
         ],
         "retryOnFail": true,
-        "waitBetweenTries": 1000,
+        "waitBetweenTries": 2000,
         "maxTries": 2
       },
       {
@@ -225,7 +225,7 @@
       },
       {
         "parameters": {
-          "jsCode": "function parse(x){if(x.choices||Object.hasOwn(x,'chosen_pageid'))return x;const raw=x.content?.parts?.map(p=>p.text||'').join('')||x.text||x.output||'';return JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1));}\nconst base=$('Prepare Batch Choice').first().json.slides;\nconst parsed=parse($input.first().json);\nconst choiceList=Array.isArray(parsed.choices)?parsed.choices:[parsed];\nconst bySlide=new Map(choiceList.map(c=>[Number(c.slide_index),c]));\nconst used=new Map();\nreturn base.map((s,i)=>{\n  const c=bySlide.get(Number(s.slide_index))||choiceList[i]||{chosen_pageid:null,confidence:'low',reason:'No decision returned.'};\n  const skip=s.subject.toLowerCase()==='abstract';\n  const chosen=(s.candidates||[]).find(z=>String(z.pageid)===String(c.chosen_pageid));\n  let pick=null,dupOf=null;\n  if(!skip&&chosen&&c.confidence!=='low'){\n    if(!used.has(chosen.pageid)){ pick=chosen; }\n    else {\n      dupOf=used.get(chosen.pageid);\n      pick=(s.candidates||[]).find(z=>!used.has(z.pageid))||null;\n    }\n    if(pick) used.set(pick.pageid, s.slide_index);\n  }\n  const ok=!skip&&!s.verify&&pick&&String(pick.pageid)===String(c.chosen_pageid)&&c.confidence==='high';\n  const reason=[String(c.reason||''),dupOf?('Same image as slide '+dupOf+', so the next unused candidate from the pool was taken.'):''].filter(Boolean).join(' ');\n  const aiFallbackPrompt=(!skip&&!pick)?['Bright, well-lit archival museum or studio documentary photograph of '+(s.subject||'historical or digital design artifact')+'.','Even mid-tone studio and natural daylight fill, lifted shadow detail, warm light-stone museum or clean archival desk backdrop, high surface clarity so material textures, hardware surfaces, typography, and structural details remain clearly visible.','Shot on medium format camera, 80mm lens, f/8 aperture, razor-sharp optical focus, natural fine film grain.','Avoid dark, low-key, silhouetted, or underexposed lighting. No overlaid text, no watermarks, no CGI render look.'].join(' '):'';\n  return {json:{...s,chosen:pick,confidence:c.confidence,reason,duplicate_of:dupOf,aiFallbackPrompt,result:skip?'text_only':ok?'selected':pick?'needs_review':dupOf?'duplicate':'no_image'},pairedItem:{item:0}};\n});"
+          "jsCode": "function parseJsonText(rawText) {\n  const fence = String.fromCharCode(96).repeat(3);\n  const cleaned = String(rawText || '').split(fence + 'json').join('').split(fence).join('').trim();\n  try { return JSON.parse(cleaned); } catch {}\n  for (let start = 0; start < cleaned.length; start++) {\n    if (cleaned[start] !== '{' && cleaned[start] !== '[') continue;\n    const closers = [];\n    let inString = false;\n    let escaped = false;\n    for (let i = start; i < cleaned.length; i++) {\n      const ch = cleaned[i];\n      if (inString) {\n        if (escaped) escaped = false;\n        else if (ch === '\\\\') escaped = true;\n        else if (ch === '\"') inString = false;\n        continue;\n      }\n      if (ch === '\"') { inString = true; continue; }\n      if (ch === '{') closers.push('}');\n      else if (ch === '[') closers.push(']');\n      else if ((ch === '}' || ch === ']') && closers[closers.length - 1] === ch) {\n        closers.pop();\n        if (!closers.length) {\n          try { return JSON.parse(cleaned.slice(start, i + 1)); } catch { break; }\n        }\n      }\n    }\n  }\n  throw new Error('Candidate model response did not contain a complete JSON object or array');\n}\nfunction parse(x) {\n  if (x && (x.choices || Object.hasOwn(x, 'chosen_pageid'))) return x;\n  const raw = x?.content?.parts?.map(p => p.text || '').join('') || x?.text || x?.output || '';\n  const parsed = parseJsonText(raw);\n  if (Array.isArray(parsed)) return { choices: parsed };\n  if (Array.isArray(parsed?.choices)) return parsed;\n  if (parsed && Object.hasOwn(parsed, 'slide_index')) return { choices: [parsed] };\n  return parsed;\n}\nconst base=$('Prepare Batch Choice').first().json.slides;\nconst parsed=parse($input.first().json);\nconst choiceList=Array.isArray(parsed.choices)?parsed.choices:[parsed];\nconst bySlide=new Map(choiceList.map(c=>[Number(c.slide_index),c]));\nconst used=new Map();\nreturn base.map((s,i)=>{\n  const c=bySlide.get(Number(s.slide_index))||choiceList[i]||{chosen_pageid:null,confidence:'low',reason:'No decision returned.'};\n  const skip=s.subject.toLowerCase()==='abstract';\n  const chosen=(s.candidates||[]).find(z=>String(z.pageid)===String(c.chosen_pageid));\n  let pick=null,dupOf=null;\n  if(!skip&&chosen&&c.confidence!=='low'){\n    if(!used.has(chosen.pageid)){ pick=chosen; }\n    else {\n      dupOf=used.get(chosen.pageid);\n      pick=(s.candidates||[]).find(z=>!used.has(z.pageid))||null;\n    }\n    if(pick) used.set(pick.pageid, s.slide_index);\n  }\n  const ok=!skip&&!s.verify&&pick&&String(pick.pageid)===String(c.chosen_pageid)&&c.confidence==='high';\n  const reason=[String(c.reason||''),dupOf?('Same image as slide '+dupOf+', so the next unused candidate from the pool was taken.'):''].filter(Boolean).join(' ');\n  const aiFallbackPrompt=(!skip&&!pick)?['Bright, well-lit archival museum or studio documentary photograph of '+(s.subject||'historical or digital design artifact')+'.','Even mid-tone studio and natural daylight fill, lifted shadow detail, warm light-stone museum or clean archival desk backdrop, high surface clarity so material textures, hardware surfaces, typography, and structural details remain clearly visible.','Shot on medium format camera, 80mm lens, f/8 aperture, razor-sharp optical focus, natural fine film grain.','Avoid dark, low-key, silhouetted, or underexposed lighting. No overlaid text, no watermarks, no CGI render look.'].join(' '):'';\n  return {json:{...s,chosen:pick,confidence:c.confidence,reason,duplicate_of:dupOf,aiFallbackPrompt,result:skip?'text_only':ok?'selected':pick?'needs_review':dupOf?'duplicate':'no_image'},pairedItem:{item:0}};\n});"
         },
         "id": "27496839-3075-4a9f-a5d9-92bbd15b7f29",
         "name": "Apply Choice",
@@ -424,22 +424,7 @@
       },
       {
         "parameters": {
-          "operation": "write",
-          "fileName": "={{ '/Users/admin/Documents/My Workspace/we-humanity-wf3c/assets/' + $('Get Next Story').first().json.id + '_slide_' + $json.slide_index + '.' + ($binary.data.fileExtension || 'jpg') }}",
-          "options": {}
-        },
-        "id": "f2b36992-5a34-42e9-8992-a8d2b4e35d0e",
-        "name": "Save File",
-        "type": "n8n-nodes-base.readWriteFile",
-        "typeVersion": 1,
-        "position": [
-          4288,
-          256
-        ]
-      },
-      {
-        "parameters": {
-          "jsCode": "// Deterministic licence filter and Commons response parser for WF3c.\n// Pure functions: no network, no model calls.\n// For n8n: paste the function bodies only. Delete the \"LOCAL TEST ONLY\" line at the bottom.\n\n// Normalise a licence short name from Commons (LicenseShortName / License).\n// Returns the canonical licence label, or null if not allowed.\nfunction normaliseLicence(raw) {\n  if (!raw || typeof raw !== 'string') return null;\n  const s = raw.trim().toLowerCase().replace(/\\s+/g, ' ');\n  if (s === 'public domain' || s.startsWith('pd-') || s === 'pd') return 'Public domain';\n  if (s === 'cc0' || s.startsWith('cc0 ') || s.startsWith('cc0-')) return 'CC0';\n  if (/^cc[ -]by[ -]sa\\b/.test(s) && !/-(nc|nd)\\b/.test(s)) return 'CC BY-SA';\n  if (/^cc[ -]by\\b/.test(s) && !/-(nc|nd|sa)\\b/.test(s)) return 'CC BY';\n  return null;\n}\n\n// Parse a Commons imageinfo API page into a normalised candidate.\nfunction parseCommonsPage(page) {\n  const info = page && page.imageinfo && page.imageinfo[0];\n  if (!info) return { ok: false, reason: 'no imageinfo' };\n  const meta = info.extmetadata || {};\n  const val = (k) => (meta[k] && meta[k].value ? String(meta[k].value) : '');\n  const stripHtml = (s) => String(s || '').replace(/<[^>]*>/g, '')\n    .replace(/&(amp|quot|apos|nbsp|lt|gt);|&#(x[0-9a-f]+|[0-9]+);/gi, (m, name, code) => {\n      if (name) return {amp:'&',quot:'\"',apos: String.fromCharCode(39),nbsp:' ',lt:'<',gt:'>'}[name.toLowerCase()];\n      const n = code[0].toLowerCase() === 'x' ? parseInt(code.slice(1),16) : parseInt(code,10);\n      return n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;\n    }).replace(/\\s+/g, ' ').trim();\n  const licenceRaw = val('LicenseShortName') || val('License');\n  const mime = info.mime || '';\n  return {\n    ok: true,\n    pageid: page.pageid,\n    title: page.title || '',\n    pageUrl: info.descriptionurl || '',\n    downloadUrl: info.thumburl || info.url || '',\n    originalUrl: info.url || '',\n    width: info.width || null,\n    height: info.height || null,\n    mime,\n    isImage: /^image\\/(jpeg|png|tiff|webp)$/.test(mime),\n    licence: normaliseLicence(licenceRaw),\n    licenceRaw,\n    licenseUrl: val('LicenseUrl'),\n    artist: stripHtml(val('Artist')),\n    credit: stripHtml(val('Credit')),\n    description: stripHtml(val('ImageDescription')),\n    dateCreated: stripHtml(val('DateTimeOriginal') || val('DateTime') || ''),\n    usageTerms: stripHtml(val('UsageTerms')),\n  };\n}\n\n// Decide whether a candidate is acceptable under the project's rules.\nfunction filterCandidate(c) {\n  const reasons = [];\n  if (!c || !c.ok) reasons.push('unparseable');\n  else {\n    if (!c.isImage) reasons.push('not a supported image type: ' + c.mime);\n    if (!c.licence) reasons.push('licence not allowed: ' + (c.licenceRaw || 'unknown'));\n    if (!c.pageUrl) reasons.push('missing source page URL');\n    if (!c.downloadUrl) reasons.push('missing download URL');\n    if (c.width && c.width < 800) reasons.push('too small (' + c.width + 'px wide)');\n    if (c.height && c.height < 600) reasons.push('too short (' + c.height + 'px tall)');\n    if (c.width && c.height) {\n      const aspect = c.width / c.height;\n      if (aspect > 2.2 || aspect < 0.35) reasons.push('extreme aspect ratio (' + c.width + 'x' + c.height + ')');\n    }\n  }\n  return { pass: reasons.length === 0, reasons };\n}\n\n// Filter and rank candidates without slide context. CC0/PD first, then CC BY, then CC BY-SA; wider first within a tier.\nfunction filterAndRank(candidates) {\n  const rank = { 'CC0': 0, 'Public domain': 0, 'CC BY': 1, 'CC BY-SA': 2 };\n  return candidates\n    .map((c) => ({ c, f: filterCandidate(c) }))\n    .filter((x) => x.f.pass)\n    .sort((a, b) => (rank[a.c.licence] - rank[b.c.licence]) || ((b.c.width || 0) - (a.c.width || 0)))\n    .map((x) => x.c);\n}\n\nconst STOP_WORDS = new Set(['the','and','of','for','with','by','designed','a','an','in','on','at','from','to','its','his','her','their']);\n\n// Extract search/subject tokens from a slide object for relevance scoring.\nfunction slideTokens(slide) {\n  const text = [(slide && slide.subject) || '', ...((slide && slide.search_queries) || [])].join(' ').toLowerCase();\n  const out = new Set();\n  for (const w of text.split(/[^a-z0-9]+/).filter(Boolean)) {\n    if (w.length >= 3 && !STOP_WORDS.has(w)) out.add(w);\n    else if (/[a-z]/.test(w) && /[0-9]/.test(w)) out.add(w);\n  }\n  return [...out];\n}\n\n// Count how many slide tokens match a candidate's title + description.\n// Plain words require whole-word match (so 'braun' does not match 'Braunerova');\n// digit-containing tokens match in the squashed string (so 'sk4' matches 'SK 4').\nfunction relevance(c, tokens) {\n  const text = (c.title || '') + ' ' + (c.description || '');\n  const words = new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));\n  const hay = text.toLowerCase().replace(/[^a-z0-9]+/g, '');\n  let n = 0;\n  for (const t of tokens) {\n    if (/[0-9]/.test(t)) { if (hay.includes(t)) n++; }\n    else if (words.has(t)) n++;\n  }\n  return n;\n}\n\n// Filter and rank candidates for a slide: relevance hits first, then width, then licence tier.\n// Drops zero-hit candidates when at least one candidate has a hit.\nfunction rankForSlide(candidates, tokens) {\n  const licenceRank = { 'CC0': 0, 'Public domain': 0, 'CC BY': 1, 'CC BY-SA': 2 };\n  const passed = candidates.filter((c) => filterCandidate(c).pass);\n  const scored = passed.map((c) => ({ c, hits: relevance(c, tokens) }));\n  const best = scored.reduce((m, x) => Math.max(m, x.hits), 0);\n  const keep = best > 0 ? scored.filter((x) => x.hits > 0) : scored;\n  return keep\n    .sort((a, b) => (b.hits - a.hits)\n      || ((b.c.width || 0) - (a.c.width || 0))\n      || (licenceRank[a.c.licence] - licenceRank[b.c.licence]))\n    .map((x) => x.c);\n}\n\n// Full attribution string. CC BY / CC BY-SA need: title, author, licence name + link,\n// source page, and an indication of changes. Store in Assets Credit and show on the slide.\n// Deterministic; never generated by the model.\nfunction buildCredit(c) {\n  if (!c) return '';\n  if (c.tier === 'Tier 2: Openverse' || (c.sourceProvider && c.sourceProvider !== 'Wikimedia Commons')) {\n    return buildOpenverseCredit(c);\n  }\n  const artist = c.artist && c.artist !== 'Unknown' ? c.artist : 'Unknown author';\n  const title = (c.title || '').replace(/^File:/, '').replace(/_/g, ' ');\n  if (c.licence === 'CC BY' || c.licence === 'CC BY-SA') {\n    const link = c.licenseUrl ? ' (' + c.licenseUrl + ')' : '';\n    return '\"' + title + '\" by ' + artist + ' via Wikimedia Commons (' + c.pageUrl + '), licensed under ' + (c.licenceRaw || c.licence) + link + '. Cropped and resized; no other changes.';\n  }\n  if (c.licence === 'CC0') {\n    return '\"' + title + '\" by ' + artist + ', CC0 (public domain dedication), via Wikimedia Commons (' + c.pageUrl + ').';\n  }\n  return '\"' + title + '\" by ' + artist + ', public domain, via Wikimedia Commons (' + c.pageUrl + ').';\n}\n\n// Normalise an Openverse license code (cc0, pdm, by, by-sa) to canonical label, or null if disallowed.\nfunction normaliseOpenverseLicence(lic) {\n  if (!lic || typeof lic !== 'string') return null;\n  const l = lic.trim().toLowerCase();\n  if (l === 'cc0') return 'CC0';\n  if (l === 'pdm' || l === 'public domain') return 'Public domain';\n  if (l === 'by') return 'CC BY';\n  if (l === 'by-sa') return 'CC BY-SA';\n  return null;\n}\n\n// Parse an Openverse v1 /images/ result into the normalised candidate schema.\nfunction parseOpenversePage(item) {\n  if (!item || !item.id) return { ok: false, reason: 'invalid item payload' };\n  const licence = normaliseOpenverseLicence(item.license);\n  const mime = item.filetype ? 'image/' + String(item.filetype).toLowerCase().replace(/^jpg$/, 'jpeg') : 'image/jpeg';\n  const rawLicence = item.license\n    ? (licence === 'Public domain' ? 'Public domain' : licence === 'CC0' ? 'CC0' : ('CC ' + String(item.license).toUpperCase() + ' ' + (item.license_version || '')).trim())\n    : '';\n  return {\n    ok: true,\n    pageid: item.id,\n    title: item.title || 'Untitled',\n    pageUrl: item.foreign_landing_url || item.url || '',\n    downloadUrl: item.url || '',\n    originalUrl: item.url || '',\n    thumbnailUrl: item.thumbnail || '',\n    width: item.width || 1200,\n    height: item.height || null,\n    mime,\n    isImage: /^image\\/(jpeg|png|tiff|webp)$/.test(mime),\n    licence,\n    licenceRaw: rawLicence,\n    licenseUrl: item.license_url || '',\n    artist: item.creator || 'Unknown author',\n    credit: item.attribution || '',\n    description: (item.title || '') + (Array.isArray(item.tags) ? ' ' + item.tags.map((t) => t.name).filter(Boolean).join(' ') : ''),\n    dateCreated: '',\n    usageTerms: '',\n    sourceProvider: item.source || 'Openverse',\n    tier: 'Tier 2: Openverse',\n  };\n}\n\n// Deterministic attribution string for Openverse candidates.\nfunction buildOpenverseCredit(c) {\n  if (!c) return '';\n  const artist = c.artist && c.artist !== 'Unknown' ? c.artist : 'Unknown author';\n  const title = (c.title || 'Untitled').replace(/\"/g, \"'\");\n  const source = c.sourceProvider || 'Openverse';\n  if (c.licence === 'CC BY' || c.licence === 'CC BY-SA') {\n    const link = c.licenseUrl ? ' (' + c.licenseUrl + ')' : '';\n    return '\"' + title + '\" by ' + artist + ' via ' + source + ' (' + c.pageUrl + '), licensed under ' + (c.licenceRaw || c.licence) + link + '. Cropped and resized; no other changes.';\n  }\n  if (c.licence === 'CC0') {\n    return '\"' + title + '\" by ' + artist + ', CC0 (public domain dedication), via ' + source + ' (' + c.pageUrl + ').';\n  }\n  return '\"' + title + '\" by ' + artist + ', public domain, via ' + source + ' (' + c.pageUrl + ').';\n}\n\nconst out=[];\nfor (const [i,x] of $input.all().entries()) {\n  const s=$('Save File').itemMatching(i).json;\n  const c=s.chosen;\n  if(!c || (s.result!=='selected' && s.result!=='needs_review' && !s.aiGenerated)) throw new Error('Refusing Asset without a validated candidate');\n  const bytes=await this.helpers.getBinaryDataBuffer(i,'data');\n  if(bytes.length>5000000) throw new Error('Saved file exceeds Airtable direct-upload limit for slide '+s.slide_index);\n  const filename=s.localPath.split('/').pop();\n  const attachmentUpload={contentType:x.binary.data.mimeType,filename,file:bytes.toString('base64')};\n  const storyTitle=($('Get Next Story').first().json.Title||'Story').slice(0,40);\n  out.push({json:{Name:storyTitle+' S'+s.slide_index+' — '+s.subject,Story:[$('Get Next Story').first().json.id],Type:'image','Source URL':c.pageUrl,License:s.aiGenerated?'Custom / AI Generated (WE, HUMANITY)':c.licenceRaw,'AI Generated':Boolean(s.aiGenerated),'Slide Index':s.slide_index,'Slide Type':({object:'context',person:'people',detail:'process'})[s.slide_type]||(['cover','context','problem','process','people','remember'].includes(s.slide_type)?s.slide_type:'context'),Model:s.aiGenerated?'gemini-2.5-flash-image':$('Plan Slides').params.modelId.value,'Generation Prompt':c.foundQuery,Credit:s.aiGenerated?'Visual synthesis via Gemini Flash Image (WE, HUMANITY)':buildCredit(c),'Selection Reason':s.aiGenerated?'Tier 3 AI fallback: no approved Commons/Openverse photo found.':s.reason,Confidence:s.confidence,localPath:s.localPath,attachmentUpload},pairedItem:{item:i}});\n}\nreturn out;"
+          "jsCode": "// Deterministic licence filter and Commons response parser for WF3c.\n// Pure functions: no network, no model calls.\n// For n8n: paste the function bodies only. Delete the \"LOCAL TEST ONLY\" line at the bottom.\n\n// Normalise a licence short name from Commons (LicenseShortName / License).\n// Returns the canonical licence label, or null if not allowed.\nfunction normaliseLicence(raw) {\n  if (!raw || typeof raw !== 'string') return null;\n  const s = raw.trim().toLowerCase().replace(/\\s+/g, ' ');\n  if (s === 'public domain' || s.startsWith('pd-') || s === 'pd') return 'Public domain';\n  if (s === 'cc0' || s.startsWith('cc0 ') || s.startsWith('cc0-')) return 'CC0';\n  if (/^cc[ -]by[ -]sa\\b/.test(s) && !/-(nc|nd)\\b/.test(s)) return 'CC BY-SA';\n  if (/^cc[ -]by\\b/.test(s) && !/-(nc|nd|sa)\\b/.test(s)) return 'CC BY';\n  return null;\n}\n\n// Parse a Commons imageinfo API page into a normalised candidate.\nfunction parseCommonsPage(page) {\n  const info = page && page.imageinfo && page.imageinfo[0];\n  if (!info) return { ok: false, reason: 'no imageinfo' };\n  const meta = info.extmetadata || {};\n  const val = (k) => (meta[k] && meta[k].value ? String(meta[k].value) : '');\n  const stripHtml = (s) => String(s || '').replace(/<[^>]*>/g, '')\n    .replace(/&(amp|quot|apos|nbsp|lt|gt);|&#(x[0-9a-f]+|[0-9]+);/gi, (m, name, code) => {\n      if (name) return {amp:'&',quot:'\"',apos: String.fromCharCode(39),nbsp:' ',lt:'<',gt:'>'}[name.toLowerCase()];\n      const n = code[0].toLowerCase() === 'x' ? parseInt(code.slice(1),16) : parseInt(code,10);\n      return n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;\n    }).replace(/\\s+/g, ' ').trim();\n  const licenceRaw = val('LicenseShortName') || val('License');\n  const mime = info.mime || '';\n  return {\n    ok: true,\n    pageid: page.pageid,\n    title: page.title || '',\n    pageUrl: info.descriptionurl || '',\n    downloadUrl: info.thumburl || info.url || '',\n    originalUrl: info.url || '',\n    width: info.width || null,\n    height: info.height || null,\n    mime,\n    isImage: /^image\\/(jpeg|png|tiff|webp)$/.test(mime),\n    licence: normaliseLicence(licenceRaw),\n    licenceRaw,\n    licenseUrl: val('LicenseUrl'),\n    artist: stripHtml(val('Artist')),\n    credit: stripHtml(val('Credit')),\n    description: stripHtml(val('ImageDescription')),\n    dateCreated: stripHtml(val('DateTimeOriginal') || val('DateTime') || ''),\n    usageTerms: stripHtml(val('UsageTerms')),\n  };\n}\n\n// Decide whether a candidate is acceptable under the project's rules.\nfunction filterCandidate(c) {\n  const reasons = [];\n  if (!c || !c.ok) reasons.push('unparseable');\n  else {\n    if (!c.isImage) reasons.push('not a supported image type: ' + c.mime);\n    if (!c.licence) reasons.push('licence not allowed: ' + (c.licenceRaw || 'unknown'));\n    if (!c.pageUrl) reasons.push('missing source page URL');\n    if (!c.downloadUrl) reasons.push('missing download URL');\n    if (c.width && c.width < 800) reasons.push('too small (' + c.width + 'px wide)');\n    if (c.height && c.height < 600) reasons.push('too short (' + c.height + 'px tall)');\n    if (c.width && c.height) {\n      const aspect = c.width / c.height;\n      if (aspect > 2.2 || aspect < 0.35) reasons.push('extreme aspect ratio (' + c.width + 'x' + c.height + ')');\n    }\n  }\n  return { pass: reasons.length === 0, reasons };\n}\n\n// Filter and rank candidates without slide context. CC0/PD first, then CC BY, then CC BY-SA; wider first within a tier.\nfunction filterAndRank(candidates) {\n  const rank = { 'CC0': 0, 'Public domain': 0, 'CC BY': 1, 'CC BY-SA': 2 };\n  return candidates\n    .map((c) => ({ c, f: filterCandidate(c) }))\n    .filter((x) => x.f.pass)\n    .sort((a, b) => (rank[a.c.licence] - rank[b.c.licence]) || ((b.c.width || 0) - (a.c.width || 0)))\n    .map((x) => x.c);\n}\n\nconst STOP_WORDS = new Set(['the','and','of','for','with','by','designed','a','an','in','on','at','from','to','its','his','her','their']);\n\n// Extract search/subject tokens from a slide object for relevance scoring.\nfunction slideTokens(slide) {\n  const text = [(slide && slide.subject) || '', ...((slide && slide.search_queries) || [])].join(' ').toLowerCase();\n  const out = new Set();\n  for (const w of text.split(/[^a-z0-9]+/).filter(Boolean)) {\n    if (w.length >= 3 && !STOP_WORDS.has(w)) out.add(w);\n    else if (/[a-z]/.test(w) && /[0-9]/.test(w)) out.add(w);\n  }\n  return [...out];\n}\n\n// Count how many slide tokens match a candidate's title + description.\n// Plain words require whole-word match (so 'braun' does not match 'Braunerova');\n// digit-containing tokens match in the squashed string (so 'sk4' matches 'SK 4').\nfunction relevance(c, tokens) {\n  const text = (c.title || '') + ' ' + (c.description || '');\n  const words = new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));\n  const hay = text.toLowerCase().replace(/[^a-z0-9]+/g, '');\n  let n = 0;\n  for (const t of tokens) {\n    if (/[0-9]/.test(t)) { if (hay.includes(t)) n++; }\n    else if (words.has(t)) n++;\n  }\n  return n;\n}\n\n// Filter and rank candidates for a slide: relevance hits first, then width, then licence tier.\n// Drops zero-hit candidates when at least one candidate has a hit.\nfunction rankForSlide(candidates, tokens) {\n  const licenceRank = { 'CC0': 0, 'Public domain': 0, 'CC BY': 1, 'CC BY-SA': 2 };\n  const passed = candidates.filter((c) => filterCandidate(c).pass);\n  const scored = passed.map((c) => ({ c, hits: relevance(c, tokens) }));\n  const best = scored.reduce((m, x) => Math.max(m, x.hits), 0);\n  const keep = best > 0 ? scored.filter((x) => x.hits > 0) : scored;\n  return keep\n    .sort((a, b) => (b.hits - a.hits)\n      || ((b.c.width || 0) - (a.c.width || 0))\n      || (licenceRank[a.c.licence] - licenceRank[b.c.licence]))\n    .map((x) => x.c);\n}\n\n// Full attribution string. CC BY / CC BY-SA need: title, author, licence name + link,\n// source page, and an indication of changes. Store in Assets Credit and show on the slide.\n// Deterministic; never generated by the model.\nfunction buildCredit(c) {\n  if (!c) return '';\n  if (c.tier === 'Tier 2: Openverse' || (c.sourceProvider && c.sourceProvider !== 'Wikimedia Commons')) {\n    return buildOpenverseCredit(c);\n  }\n  const artist = c.artist && c.artist !== 'Unknown' ? c.artist : 'Unknown author';\n  const title = (c.title || '').replace(/^File:/, '').replace(/_/g, ' ');\n  if (c.licence === 'CC BY' || c.licence === 'CC BY-SA') {\n    const link = c.licenseUrl ? ' (' + c.licenseUrl + ')' : '';\n    return '\"' + title + '\" by ' + artist + ' via Wikimedia Commons (' + c.pageUrl + '), licensed under ' + (c.licenceRaw || c.licence) + link + '. Cropped and resized; no other changes.';\n  }\n  if (c.licence === 'CC0') {\n    return '\"' + title + '\" by ' + artist + ', CC0 (public domain dedication), via Wikimedia Commons (' + c.pageUrl + ').';\n  }\n  return '\"' + title + '\" by ' + artist + ', public domain, via Wikimedia Commons (' + c.pageUrl + ').';\n}\n\n// Normalise an Openverse license code (cc0, pdm, by, by-sa) to canonical label, or null if disallowed.\nfunction normaliseOpenverseLicence(lic) {\n  if (!lic || typeof lic !== 'string') return null;\n  const l = lic.trim().toLowerCase();\n  if (l === 'cc0') return 'CC0';\n  if (l === 'pdm' || l === 'public domain') return 'Public domain';\n  if (l === 'by') return 'CC BY';\n  if (l === 'by-sa') return 'CC BY-SA';\n  return null;\n}\n\n// Parse an Openverse v1 /images/ result into the normalised candidate schema.\nfunction parseOpenversePage(item) {\n  if (!item || !item.id) return { ok: false, reason: 'invalid item payload' };\n  const licence = normaliseOpenverseLicence(item.license);\n  const mime = item.filetype ? 'image/' + String(item.filetype).toLowerCase().replace(/^jpg$/, 'jpeg') : 'image/jpeg';\n  const rawLicence = item.license\n    ? (licence === 'Public domain' ? 'Public domain' : licence === 'CC0' ? 'CC0' : ('CC ' + String(item.license).toUpperCase() + ' ' + (item.license_version || '')).trim())\n    : '';\n  return {\n    ok: true,\n    pageid: item.id,\n    title: item.title || 'Untitled',\n    pageUrl: item.foreign_landing_url || item.url || '',\n    downloadUrl: item.url || '',\n    originalUrl: item.url || '',\n    thumbnailUrl: item.thumbnail || '',\n    width: item.width || 1200,\n    height: item.height || null,\n    mime,\n    isImage: /^image\\/(jpeg|png|tiff|webp)$/.test(mime),\n    licence,\n    licenceRaw: rawLicence,\n    licenseUrl: item.license_url || '',\n    artist: item.creator || 'Unknown author',\n    credit: item.attribution || '',\n    description: (item.title || '') + (Array.isArray(item.tags) ? ' ' + item.tags.map((t) => t.name).filter(Boolean).join(' ') : ''),\n    dateCreated: '',\n    usageTerms: '',\n    sourceProvider: item.source || 'Openverse',\n    tier: 'Tier 2: Openverse',\n  };\n}\n\n// Deterministic attribution string for Openverse candidates.\nfunction buildOpenverseCredit(c) {\n  if (!c) return '';\n  const artist = c.artist && c.artist !== 'Unknown' ? c.artist : 'Unknown author';\n  const title = (c.title || 'Untitled').replace(/\"/g, \"'\");\n  const source = c.sourceProvider || 'Openverse';\n  if (c.licence === 'CC BY' || c.licence === 'CC BY-SA') {\n    const link = c.licenseUrl ? ' (' + c.licenseUrl + ')' : '';\n    return '\"' + title + '\" by ' + artist + ' via ' + source + ' (' + c.pageUrl + '), licensed under ' + (c.licenceRaw || c.licence) + link + '. Cropped and resized; no other changes.';\n  }\n  if (c.licence === 'CC0') {\n    return '\"' + title + '\" by ' + artist + ', CC0 (public domain dedication), via ' + source + ' (' + c.pageUrl + ').';\n  }\n  return '\"' + title + '\" by ' + artist + ', public domain, via ' + source + ' (' + c.pageUrl + ').';\n}\n\nconst out=[];\nfor (const [i,x] of $input.all().entries()) {\n  const s=x.json;\n  const c=s.chosen;\n  if(!c || (s.result!=='selected' && s.result!=='needs_review' && !s.aiGenerated)) throw new Error('Refusing Asset without a validated candidate');\n  const bytes=await this.helpers.getBinaryDataBuffer(i,'data');\n  if(bytes.length>12582912) throw new Error('Saved file exceeds Firebase Storage upload limit for slide '+s.slide_index);\n  const filename=s.localPath.split('/').pop();\n  const storyId=$('Get Next Story').first().json.id;\n  const runId=$('Prepare Story for Image Plan').first().json.imageRunId;\n  const storageUpload={storyId,runId,slideIndex:s.slide_index,contentType:x.binary.data.mimeType,filename,file:bytes.toString('base64')};\n  const storyTitle=($('Get Next Story').first().json.Title||'Story').slice(0,40);\n  out.push({json:{Name:storyTitle+' S'+s.slide_index+' — '+s.subject,Story:[$('Get Next Story').first().json.id],Type:'image','Source URL':c.pageUrl,License:s.aiGenerated?'Custom / AI Generated (WE, HUMANITY)':c.licenceRaw,'AI Generated':Boolean(s.aiGenerated),'Slide Index':s.slide_index,'Slide Type':({object:'context',person:'people',detail:'process'})[s.slide_type]||(['cover','context','problem','process','people','remember'].includes(s.slide_type)?s.slide_type:'context'),Model:s.aiGenerated?'gemini-2.5-flash-image':$('Plan Slides').params.modelId.value,'Generation Prompt':c.foundQuery,Credit:s.aiGenerated?'Visual synthesis via Gemini Flash Image (WE, HUMANITY)':buildCredit(c),'Selection Reason':s.aiGenerated?'Tier 3 AI fallback: no approved Commons/Openverse photo found.':s.reason,Confidence:s.confidence,localPath:s.localPath,storageUpload},pairedItem:{item:i}});\n}\nreturn out;"
         },
         "id": "98bc7420-6a6c-46a5-ac01-04973730e17f",
         "name": "Build Assets Record",
@@ -452,181 +437,8 @@
       },
       {
         "parameters": {
-          "operation": "create",
-          "base": {
-            "__rl": true,
-            "mode": "id",
-            "value": "appgMOSrdu95bw0nf"
-          },
-          "table": {
-            "__rl": true,
-            "mode": "id",
-            "value": "tbl8HCdgugwL3SZjy"
-          },
-          "columns": {
-            "mappingMode": "defineBelow",
-            "value": {
-              "Name": "={{ $json[\"Name\"] }}",
-              "Story": "={{ $json[\"Story\"] }}",
-              "Type": "={{ $json[\"Type\"] }}",
-              "Source URL": "={{ $json[\"Source URL\"] }}",
-              "License": "={{ $json[\"License\"] }}",
-              "AI Generated": "={{ $json[\"AI Generated\"] }}",
-              "Slide Index": "={{ $json[\"Slide Index\"] }}",
-              "Slide Type": "={{ $json[\"Slide Type\"] }}",
-              "Model": "={{ $json[\"Model\"] }}",
-              "Generation Prompt": "={{ $json[\"Generation Prompt\"] }}",
-              "Credit": "={{ $json[\"Credit\"] }}",
-              "Selection Reason": "={{ $json[\"Selection Reason\"] }}",
-              "Confidence": "={{ $json[\"Confidence\"] }}"
-            },
-            "schema": [
-              {
-                "id": "Name",
-                "displayName": "Name",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "string",
-                "canBeUsedToMatch": true
-              },
-              {
-                "id": "Story",
-                "displayName": "Story",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "array",
-                "canBeUsedToMatch": true
-              },
-              {
-                "id": "Type",
-                "displayName": "Type",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "string",
-                "canBeUsedToMatch": true
-              },
-              {
-                "id": "Source URL",
-                "displayName": "Source URL",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "string",
-                "canBeUsedToMatch": true
-              },
-              {
-                "id": "License",
-                "displayName": "License",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "string",
-                "canBeUsedToMatch": true
-              },
-              {
-                "id": "AI Generated",
-                "displayName": "AI Generated",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "boolean",
-                "canBeUsedToMatch": true
-              },
-              {
-                "id": "Slide Index",
-                "displayName": "Slide Index",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "number",
-                "canBeUsedToMatch": true
-              },
-              {
-                "id": "Slide Type",
-                "displayName": "Slide Type",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "string",
-                "canBeUsedToMatch": true
-              },
-              {
-                "id": "Model",
-                "displayName": "Model",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "string",
-                "canBeUsedToMatch": true
-              },
-              {
-                "id": "Generation Prompt",
-                "displayName": "Generation Prompt",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "string",
-                "canBeUsedToMatch": true
-              },
-              {
-                "id": "Credit",
-                "displayName": "Credit",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "string",
-                "canBeUsedToMatch": true
-              },
-              {
-                "id": "Selection Reason",
-                "displayName": "Selection Reason",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "string",
-                "canBeUsedToMatch": true
-              },
-              {
-                "id": "Confidence",
-                "displayName": "Confidence",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "type": "string",
-                "canBeUsedToMatch": true
-              }
-            ],
-            "attemptToConvertTypes": false,
-            "convertFieldsToString": false
-          },
-          "options": {}
-        },
-        "id": "ecdbdf5a-eaed-404b-bc62-553fc60d7ddd",
-        "name": "Create Asset",
-        "type": "n8n-nodes-base.airtable",
-        "typeVersion": 2.1,
-        "position": [
-          4960,
-          256
-        ],
-        "credentials": {
-          "airtableTokenApi": {
-            "id": "viMKJjf6zTwCwyy0",
-            "name": "Airtable Personal Access Token account"
-          }
-        },
-        "disabled": false,
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 2000
-      },
-      {
-        "parameters": {
           "options": {},
-          "batchSize": 3
+          "batchSize": 1
         },
         "id": "763d4086-d65a-438a-8b83-861ae2027369",
         "name": "Loop Commons Searches",
@@ -639,7 +451,7 @@
       },
       {
         "parameters": {
-          "amount": 0.5
+          "amount": 2
         },
         "id": "78599946-daaf-4d61-9f3d-bf65ab298104",
         "name": "Pace Commons Searches",
@@ -898,33 +710,15 @@
       },
       {
         "parameters": {
-          "fileSelector": "={{ $json.localPath }}",
-          "options": {
-            "dataPropertyName": "data"
-          }
-        },
-        "id": "c0f2aded-96ba-4559-8efd-40768dc68907",
-        "name": "Read Saved Image",
-        "type": "n8n-nodes-base.readWriteFile",
-        "typeVersion": 1,
-        "position": [
-          4512,
-          256
-        ]
-      },
-      {
-        "parameters": {
           "method": "POST",
-          "url": "={{ 'https://content.airtable.com/v0/appgMOSrdu95bw0nf/' + $json.id + '/fldGdVdkR0bzAWKOr/uploadAttachment' }}",
-          "authentication": "predefinedCredentialType",
-          "nodeCredentialType": "airtableTokenApi",
+          "url": "http://127.0.0.1:5695/api/storage/story-slides",
           "sendBody": true,
           "specifyBody": "json",
-          "jsonBody": "={{ $('Build Assets Record').item.json.attachmentUpload }}",
+          "jsonBody": "={{ { storyId: $json.storageUpload.storyId, runId: $json.storageUpload.runId, slideIndex: $json.storageUpload.slideIndex, contentType: $json.storageUpload.contentType, filename: $json.storageUpload.filename, file: $json.storageUpload.file } }}",
           "options": {
             "batching": {
               "batch": {
-                "batchSize": 3,
+                "batchSize": 1,
                 "batchInterval": 500
               }
             },
@@ -933,7 +727,7 @@
                 "responseFormat": "json"
               }
             },
-            "timeout": 60000
+            "timeout": 120000
           },
           "sendHeaders": true,
           "headerParameters": {
@@ -946,22 +740,16 @@
           }
         },
         "id": "ea856bb9-cd9f-4b05-9430-98a41e9b4d78",
-        "name": "Upload Saved Asset File",
+        "name": "Upload Slide Image to Firebase Storage",
         "type": "n8n-nodes-base.httpRequest",
         "typeVersion": 4.2,
         "position": [
           5184,
           256
         ],
-        "credentials": {
-          "airtableTokenApi": {
-            "id": "viMKJjf6zTwCwyy0",
-            "name": "Airtable Personal Access Token account"
-          }
-        },
         "disabled": false,
         "retryOnFail": true,
-        "maxTries": 3,
+        "maxTries": 2,
         "waitBetweenTries": 2000
       },
       {
@@ -1094,19 +882,6 @@
         }
       },
       {
-        "id": "24b152eb-2ddf-402c-bc6b-d5d40dee4277",
-        "name": "Aggregate Uploaded Story",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          5408,
-          256
-        ],
-        "parameters": {
-          "jsCode": "return [{ json: { storyId: $('Get Next Story').first().json.id, uploadedCount: $input.all().length } }];"
-        }
-      },
-      {
         "id": "f47b95dc-f097-4a1b-b265-e8002d7effe0",
         "name": "Trigger WF4 Render",
         "type": "n8n-nodes-base.executeWorkflow",
@@ -1132,8 +907,8 @@
         "type": "n8n-nodes-base.if",
         "typeVersion": 2.2,
         "position": [
-          336,
-          80
+          672,
+          -144
         ],
         "parameters": {
           "conditions": {
@@ -1146,7 +921,7 @@
             "conditions": [
               {
                 "id": "13ac7454-c8c9-471d-b156-96b19ec7d6c0",
-                "leftValue": "={{ !Array.isArray($json.Assets) || $json.Assets.length < 6 }}",
+                "leftValue": "={{ !Array.isArray($json.slides) || $json.slides.length < 4 }}",
                 "rightValue": true,
                 "operator": {
                   "type": "boolean",
@@ -1266,6 +1041,115 @@
           1924,
           80
         ]
+      },
+      {
+        "id": "938b019a-b515-4962-aff7-8a6cff44387d",
+        "name": "Prepare Story for Image Plan",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          896,
+          -144
+        ],
+        "parameters": {
+          "jsCode": "const story = $('Get Next Story').first().json;\nconst profile = $('Resolve Carousel Profile').first().json || {};\nconst editorialMode = profile.mode === 'factual-explainer-4' ? profile.mode : 'legacy';\nconst imageRunId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);\nreturn [{ json: { ...story, imageRunId, editorialMode, plannedSlideCount: editorialMode === 'factual-explainer-4' ? 4 : null } }];"
+        }
+      },
+      {
+        "id": "17b26959-297f-421e-9ea7-9c15f9836dc8",
+        "name": "Fetch Existing Firebase Manifest",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          448,
+          -144
+        ],
+        "parameters": {
+          "method": "GET",
+          "url": "={{ 'http://127.0.0.1:5695/api/storage/manifests/' + encodeURIComponent($('Get Next Story').first().json.id) }}",
+          "options": {
+            "response": {
+              "response": {
+                "responseFormat": "json"
+              }
+            },
+            "timeout": 15000
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 1000
+      },
+      {
+        "id": "c9d88d71-7cf9-48a3-85d2-d65c07acf3fd",
+        "name": "Build Firebase Manifest",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          5408,
+          256
+        ],
+        "parameters": {
+          "jsCode": "const uploads = $input.all().map((item) => item.json || {});\nconst assets = $('Build Assets Record').all().map((item) => item.json || {});\nconst storyId = $('Get Next Story').first().json.id;\nconst runId = $('Prepare Story for Image Plan').first().json.imageRunId;\nif (!runId || uploads.length !== assets.length || uploads.length < 4 || uploads.length > 7) {\n  throw new Error('Firebase image upload count does not match the planned slide count; refusing to publish a manifest.');\n}\nconst slides = assets.map((asset, i) => {\n  const upload = uploads[i];\n  const slideIndex = Number(asset['Slide Index']);\n  const expectedPath = 'stories/' + storyId + '/runs/' + runId + '/slides/' + slideIndex + '/image';\n  if (upload.objectPath !== expectedPath || !/^[a-f0-9]{64}$/.test(String(upload.sha256 || '')) || Number(upload.size) <= 0) {\n    throw new Error('Firebase upload verification failed for slide ' + slideIndex + '; refusing to publish a manifest.');\n  }\n  const { storageUpload, localPath, ...metadata } = asset;\n  return {\n    ...metadata,\n    slideIndex,\n    'Slide Index': slideIndex,\n    objectPath: upload.objectPath,\n    sha256: upload.sha256,\n    size: Number(upload.size),\n    contentType: upload.contentType || storageUpload?.contentType || 'application/octet-stream',\n    filename: upload.filename || storageUpload?.filename || '',\n  };\n});\nreturn [{ json: { storyId, runId, manifest: { version: 1, storyId, runId, slides } } }];"
+        }
+      },
+      {
+        "id": "d7af501a-b911-4242-b0e8-36ee458ba94e",
+        "name": "Commit Firebase Manifest",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          5632,
+          256
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "http://127.0.0.1:5695/api/storage/manifests",
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ $json.manifest }}",
+          "options": {
+            "response": {
+              "response": {
+                "responseFormat": "json"
+              }
+            },
+            "timeout": 120000
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 2000
+      },
+      {
+        "id": "ff45125b-66a7-4a40-a8ab-ad2dbf52bf34",
+        "name": "Read Carousel Profile",
+        "type": "n8n-nodes-base.readWriteFile",
+        "typeVersion": 1,
+        "position": [
+          224,
+          400
+        ],
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput",
+        "parameters": {
+          "operation": "read",
+          "fileSelector": "/Users/admin/Documents/My Workspace/we-humanity-wf3c/config/carousel-profile.json",
+          "options": {}
+        }
+      },
+      {
+        "id": "ecdcff53-4efe-44ed-9cc8-bf2066fe4c37",
+        "name": "Resolve Carousel Profile",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          448,
+          400
+        ],
+        "parameters": {
+          "jsCode": "const item = $input.first();\nlet profile = {};\ntry {\n  if (item?.binary?.data) {\n    const buffer = await this.helpers.getBinaryDataBuffer(0, 'data');\n    profile = JSON.parse(buffer.toString('utf8')) || {};\n  }\n} catch {}\nconst mode = profile.mode === 'factual-explainer-4' ? 'factual-explainer-4' : 'legacy';\nreturn [{ json: { mode, source: 'config/carousel-profile.json' } }];"
+        }
       }
     ],
     "connections": {
@@ -1448,22 +1332,11 @@
           ]
         ]
       },
-      "Save File": {
-        "main": [
-          [
-            {
-              "node": "Read Saved Image",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
       "Build Assets Record": {
         "main": [
           [
             {
-              "node": "Create Asset",
+              "node": "Upload Slide Image to Firebase Storage",
               "type": "main",
               "index": 0
             }
@@ -1627,29 +1500,7 @@
         "main": [
           [
             {
-              "node": "Save File",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Read Saved Image": {
-        "main": [
-          [
-            {
               "node": "Build Assets Record",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Create Asset": {
-        "main": [
-          [
-            {
-              "node": "Upload Saved Asset File",
               "type": "main",
               "index": 0
             }
@@ -1722,7 +1573,7 @@
         "main": [
           [
             {
-              "node": "Story Needs Images?",
+              "node": "Read Carousel Profile",
               "type": "main",
               "index": 0
             }
@@ -1740,33 +1591,11 @@
           ]
         ]
       },
-      "Upload Saved Asset File": {
-        "main": [
-          [
-            {
-              "node": "Aggregate Uploaded Story",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Aggregate Uploaded Story": {
-        "main": [
-          [
-            {
-              "node": "Trigger WF4 Render",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
       "Story Needs Images?": {
         "main": [
           [
             {
-              "node": "Build Planning Prompt",
+              "node": "Prepare Story for Image Plan",
               "type": "main",
               "index": 0
             }
@@ -1848,6 +1677,83 @@
             }
           ]
         ]
+      },
+      "Fetch Existing Firebase Manifest": {
+        "main": [
+          [
+            {
+              "node": "Story Needs Images?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Prepare Story for Image Plan": {
+        "main": [
+          [
+            {
+              "node": "Build Planning Prompt",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Upload Slide Image to Firebase Storage": {
+        "main": [
+          [
+            {
+              "node": "Build Firebase Manifest",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Build Firebase Manifest": {
+        "main": [
+          [
+            {
+              "node": "Commit Firebase Manifest",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Commit Firebase Manifest": {
+        "main": [
+          [
+            {
+              "node": "Trigger WF4 Render",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read Carousel Profile": {
+        "main": [
+          [
+            {
+              "node": "Resolve Carousel Profile",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Resolve Carousel Profile": {
+        "main": [
+          [
+            {
+              "node": "Fetch Existing Firebase Manifest",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
       }
     },
     "settings": {
@@ -1860,9 +1766,9 @@
       "templateCredsSetupCompleted": true
     },
     "pinData": {},
-    "versionId": "b47eeeca-85ac-41f5-a206-7048e0989d1f",
-    "activeVersionId": null,
-    "versionCounter": 71,
+    "versionId": "d94638a2-d652-411f-ab4a-f7bcf89bf274",
+    "activeVersionId": "d94638a2-d652-411f-ab4a-f7bcf89bf274",
+    "versionCounter": 84,
     "triggerCount": 0,
     "tags": [],
     "shared": [
