@@ -10,7 +10,7 @@ const path = require('path');
 
 const FILE = path.join(__dirname, '..', '.studio-access.json');
 const COOKIE = 'studio_access';
-const MAX_AGE = 90 * 24 * 3600; // seconds: stay signed in on the phone for 90 days
+const MAX_AGE = 365 * 24 * 3600; // seconds: a phone enters the code once and stays signed in for a year
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I, easy to type on a phone
 
 /** The access code and the secret behind the cookie, created once and kept in a private file. */
@@ -50,7 +50,9 @@ function signIn(code, ip, {file = FILE, now = Date.now()} = {}) {
   const typed = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!same(typed, s.code)) return {error: 'That code is not right.'};
   attempts.delete(ip);
-  return {cookie: `${COOKIE}=${token(s)}; Max-Age=${MAX_AGE}; Path=/; HttpOnly; SameSite=Strict`};
+  // Lax, not Strict: Safari leaves Strict cookies out when Studio is opened from a link or a Home Screen
+  // icon, which looked like being signed out. Actions stay safe: they also must come from Studio's own page.
+  return {cookie: `${COOKIE}=${token(s)}; Max-Age=${MAX_AGE}; Path=/; HttpOnly; SameSite=Lax`};
 }
 
 function loginPage(message = '') {
@@ -67,4 +69,28 @@ button{font:600 16px -apple-system,sans-serif;padding:12px;border:0;border-radiu
 <button type="submit">Open Studio</button>${message ? `<p class="err">${message}</p>` : ''}</form></body></html>`;
 }
 
-module.exports = {COOKIE, settings, signedIn, signIn, loginPage};
+// An iPhone Personal Hotspot always hands out 172.20.10.1–14 (the iPhone itself is .1).
+const HOTSPOT = /^(?:::ffff:)?172\.20\.10\.(?:[1-9]|1[0-4])$/;
+
+/**
+ * True when both this Mac and the device asking are on an iPhone Personal Hotspot: only devices with the
+ * hotspot's password can be there, so no code is asked. Any other network still needs the code.
+ * `macAddresses` are this Mac's own IPv4 addresses.
+ */
+function onHotspot(remoteAddress, macAddresses) {
+  return HOTSPOT.test(String(remoteAddress || '')) && macAddresses.some((a) => HOTSPOT.test(a));
+}
+
+const bare = (address) => String(address || '').replace(/^::ffff:/, '').replace(/%.*$/, '');
+
+/**
+ * True when a connection arrived through this Mac's iPhone-hotspot network connection (by IPv4 or IPv6,
+ * e.g. when the phone opens the Mac by name). `interfaces` is os.networkInterfaces().
+ */
+function arrivedViaHotspot(localAddress, interfaces) {
+  const local = bare(localAddress);
+  return Object.values(interfaces).some((list) => (list || []).some((n) => n.family === 'IPv4' && HOTSPOT.test(n.address))
+    && (list || []).some((n) => bare(n.address) === local));
+}
+
+module.exports = {COOKIE, settings, signedIn, signIn, loginPage, onHotspot, arrivedViaHotspot};

@@ -2153,11 +2153,15 @@ fetch('/api/phone-access').then((r) => (r.ok ? r.json() : null)).then((info) => 
         p('<code>STUDIO_HOST=0.0.0.0</code>'),
         p('Then connect the Mac and the phone to the same network (for example the iPhone\'s Personal Hotspot).'));
     } else {
+      const [named, ...numbers] = info.urls;
       body.replaceChildren(
         p('Connect this Mac and your phone to the same network (for example the iPhone\'s Personal Hotspot), then open on the phone:'),
-        ...(info.urls.length ? info.urls.map((u) => p(`<strong class="phone-url">${esc(u)}</strong>`)) : [p('No network address found. Is the Mac connected to Wi-Fi or the hotspot?')]),
-        p(`Access code (asked once per phone): <strong class="phone-code">${esc(info.code)}</strong>`),
-        p('If macOS asks whether node may accept incoming connections, choose Allow. The address can change when you switch networks; this window shows the current one.'));
+        ...(named ? [p(`<strong class="phone-url">${esc(named)}</strong>`), p('Use this one and bookmark it (or Add to Home Screen): it is this Mac\'s name, so it stays the same when the network changes.')] : [p('No network address found. Is the Mac connected to Wi-Fi or the hotspot?')]),
+        ...(numbers.length ? [p(`If that doesn't open, try: ${numbers.map((u) => esc(u)).join(' or ')}`)] : []),
+        info.hotspot
+          ? p('This Mac is on an iPhone hotspot: your phone opens Studio without a code.')
+          : p(`On this network your phone asks once for the access code: <strong class="phone-code">${esc(info.code)}</strong> (none is needed on your iPhone hotspot).`),
+        p('If macOS asks whether node may accept incoming connections, choose Allow.'));
     }
     phoneDialog.showModal();
   });

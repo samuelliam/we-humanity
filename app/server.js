@@ -63,9 +63,17 @@ loadDotEnv();
 const PORT = Number(process.env.APP_PORT || 5695);
 // 127.0.0.1: this Mac only. STUDIO_HOST=0.0.0.0 in .env also lets your phone on the same Wi-Fi or hotspot in (with the access code).
 const STUDIO_HOST = process.env.STUDIO_HOST || '127.0.0.1';
-const lanUrls = () => Object.values(os.networkInterfaces()).flat()
-  .filter((n) => n && n.family === 'IPv4' && !n.internal)
-  .map((n) => `http://${n.address}:${PORT}`);
+// The Mac's own name (e.g. my-mac.local) first: it stays the same when the network or IP changes, so a
+// phone signed in by name stays signed in. The IP addresses follow as a fallback.
+const macName = (() => {
+  try { return execFileSync('/usr/sbin/scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', timeout: 3000 }).trim(); } catch { return ''; }
+})();
+const lanUrls = () => [
+  ...(macName ? [`http://${macName}.local:${PORT}`] : []),
+  ...Object.values(os.networkInterfaces()).flat()
+    .filter((n) => n && n.family === 'IPv4' && !n.internal)
+    .map((n) => `http://${n.address}:${PORT}`),
+];
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const RENDERS_DIR = path.join(ROOT_DIR, 'renders');
@@ -993,9 +1001,14 @@ function isLoopbackRequest(req) {
 }
 
 /** True unless a browser says the request came from another site (or a rebinding host name). */
+/** Another device Studio lets in: one on your iPhone hotspot, or one that has entered the access code. */
+function trustedDevice(req) {
+  return access.arrivedViaHotspot(req.socket?.localAddress, os.networkInterfaces()) || access.signedIn(req);
+}
+
 function isSameOriginRequest(req) {
   // A phone that has entered the access code reaches Studio by this Mac's network address.
-  const hosts = [`127.0.0.1:${PORT}`, `localhost:${PORT}`, ...(!isLoopbackRequest(req) && access.signedIn(req) ? [req.headers.host] : [])];
+  const hosts = [`127.0.0.1:${PORT}`, `localhost:${PORT}`, ...(macName ? [`${macName}.local:${PORT}`] : []), ...(!isLoopbackRequest(req) && trustedDevice(req) ? [req.headers.host] : [])];
   if (!hosts.includes(req.headers.host)) return false;
   if (['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return false;
   return !req.headers.origin || hosts.some((host) => req.headers.origin === `http://${host}`);
@@ -1294,8 +1307,8 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   const pathname = decodeURIComponent(url.pathname);
 
-  // Other devices (your phone) must enter the access code first; this Mac never needs it.
-  if (!isLoopbackRequest(req) && !access.signedIn(req)) {
+  // Other devices must enter the access code first, except on your iPhone hotspot; this Mac never needs it.
+  if (!isLoopbackRequest(req) && !trustedDevice(req)) {
     if (pathname === '/login' && req.method === 'POST') {
       let raw = '';
       for await (const chunk of req) { raw += chunk; if (raw.length > 2000) break; }
@@ -1315,7 +1328,8 @@ const server = http.createServer(async (req, res) => {
   // The address and code for opening Studio on your phone; shown only on this Mac.
   if (pathname === '/api/phone-access' && req.method === 'GET') {
     if (!isLoopbackRequest(req)) return sendJson(res, 403, { error: 'Shown only on the Mac.' });
-    return sendJson(res, 200, { enabled: STUDIO_HOST !== '127.0.0.1', urls: lanUrls(), code: access.settings().code });
+    const hotspot = Object.values(os.networkInterfaces()).flat().some((n) => n && n.family === 'IPv4' && access.onHotspot(n.address, [n.address]));
+    return sendJson(res, 200, { enabled: STUDIO_HOST !== '127.0.0.1', urls: lanUrls(), code: access.settings().code, hotspot });
   }
 
   if ((req.method === 'GET' || req.method === 'POST') && pathname.startsWith('/api/storage/')) {
