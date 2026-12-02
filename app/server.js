@@ -32,6 +32,7 @@ const { isCrash } = require('../scripts/video/render');
 const performance = require('../scripts/performance');
 const channels = require('../scripts/channels');
 const channelSetup = require('../scripts/channel-setup');
+const access = require('../scripts/access');
 const sources = require('../scripts/sources');
 
 // Post stats: checked hourly, so each 24-hour and 7-day checkpoint is taken within an hour of falling due.
@@ -60,6 +61,11 @@ function collectPerformance() {
 loadDotEnv();
 
 const PORT = Number(process.env.APP_PORT || 5695);
+// 127.0.0.1: this Mac only. STUDIO_HOST=0.0.0.0 in .env also lets your phone on the same Wi-Fi or hotspot in (with the access code).
+const STUDIO_HOST = process.env.STUDIO_HOST || '127.0.0.1';
+const lanUrls = () => Object.values(os.networkInterfaces()).flat()
+  .filter((n) => n && n.family === 'IPv4' && !n.internal)
+  .map((n) => `http://${n.address}:${PORT}`);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const RENDERS_DIR = path.join(ROOT_DIR, 'renders');
@@ -988,7 +994,8 @@ function isLoopbackRequest(req) {
 
 /** True unless a browser says the request came from another site (or a rebinding host name). */
 function isSameOriginRequest(req) {
-  const hosts = [`127.0.0.1:${PORT}`, `localhost:${PORT}`];
+  // A phone that has entered the access code reaches Studio by this Mac's network address.
+  const hosts = [`127.0.0.1:${PORT}`, `localhost:${PORT}`, ...(!isLoopbackRequest(req) && access.signedIn(req) ? [req.headers.host] : [])];
   if (!hosts.includes(req.headers.host)) return false;
   if (['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return false;
   return !req.headers.origin || hosts.some((host) => req.headers.origin === `http://${host}`);
@@ -1286,6 +1293,30 @@ function stopPipeline() {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   const pathname = decodeURIComponent(url.pathname);
+
+  // Other devices (your phone) must enter the access code first; this Mac never needs it.
+  if (!isLoopbackRequest(req) && !access.signedIn(req)) {
+    if (pathname === '/login' && req.method === 'POST') {
+      let raw = '';
+      for await (const chunk of req) { raw += chunk; if (raw.length > 2000) break; }
+      const result = access.signIn(new URLSearchParams(raw).get('code'), req.socket.remoteAddress);
+      if (result.cookie) {
+        res.writeHead(303, { 'Set-Cookie': result.cookie, Location: '/' });
+        return res.end();
+      }
+      res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(access.loginPage(result.error));
+    }
+    if (pathname.startsWith('/api/')) return sendJson(res, 401, { error: 'Enter the access code first.' });
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(access.loginPage());
+  }
+
+  // The address and code for opening Studio on your phone; shown only on this Mac.
+  if (pathname === '/api/phone-access' && req.method === 'GET') {
+    if (!isLoopbackRequest(req)) return sendJson(res, 403, { error: 'Shown only on the Mac.' });
+    return sendJson(res, 200, { enabled: STUDIO_HOST !== '127.0.0.1', urls: lanUrls(), code: access.settings().code });
+  }
 
   if ((req.method === 'GET' || req.method === 'POST') && pathname.startsWith('/api/storage/')) {
     if (!isLoopbackRequest(req)) return sendJson(res, 403, { error: 'Storage access is restricted to this machine' });
@@ -1659,6 +1690,28 @@ const server = http.createServer(async (req, res) => {
   }
   if (wizardMatch?.[3] && req.method === 'GET') return sendJson(res, 200, channelSetup.instagramStatus(wizardMatch[2]));
 
+  // An account's own TikTok developer app (key, secret, redirect address). The secret is never sent back.
+  const tiktokAppMatch = pathname.match(/^\/api\/channels\/([a-z][a-z0-9-]{1,30})\/tiktok-app$/);
+  if (tiktokAppMatch) {
+    const id = tiktokAppMatch[1];
+    if (!channels.getChannel(id) || id === channels.DEFAULT_CHANNEL) return sendJson(res, 400, { error: 'WE, HUMANITY uses the TikTok app in .env.' });
+    if (req.method === 'GET') {
+      const app = channels.tiktokApp(id);
+      return sendJson(res, 200, { own: app.own, clientKey: app.own ? app.clientKey : '', secret: app.own ? channels.masked(app.clientSecret) : '', redirectUri: app.own ? app.redirectUri : '' });
+    }
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Only accepted from Studio.' });
+    const body = await readJsonBody(req);
+    const clientKey = String(body.clientKey || '').trim();
+    const clientSecret = String(body.clientSecret || '').trim() || channels.readSecrets()[id]?.tiktokApp?.clientSecret || '';
+    const redirectUri = String(body.redirectUri || '').trim();
+    if (!/^[A-Za-z0-9]{8,64}$/.test(clientKey)) return sendJson(res, 400, { error: 'Paste the app\'s Client key from the TikTok developer portal.' });
+    if (clientSecret.length < 16) return sendJson(res, 400, { error: 'Paste the app\'s Client secret.' });
+    if (!/^https:\/\/[^\s]+$/.test(redirectUri)) return sendJson(res, 400, { error: 'The redirect address must start with https:// and match the one registered in the app.' });
+    channels.saveSecrets(id, { tiktokApp: { clientKey, clientSecret, redirectUri } });
+    return sendJson(res, 200, { own: true, clientKey, secret: channels.masked(clientSecret), redirectUri });
+  }
+
   if (req.method === 'GET' && pathname === '/api/channels') {
     return sendJson(res, 200, { defaultChannel: channels.DEFAULT_CHANNEL, channels: channels.listChannels() });
   }
@@ -1990,11 +2043,13 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && pathname === '/api/tiktok/status') {
     loadDotEnv();
     const tok = readTikTokToken(channels.credentials(tiktokChannel).tiktokTokenFile);
+    const app = channels.tiktokApp(tiktokChannel);
     // Permissions .env asks for that the saved token was not granted: reconnecting adds them.
     const granted = String(tok?.scope || '').split(/[,\s]+/);
     const wanted = String(process.env.TIKTOK_SCOPES || '').split(/[,\s]+/).filter(Boolean);
     return sendJson(res, 200, {
-      configured: Boolean(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET),
+      configured: Boolean(app.clientKey && app.clientSecret),
+      ownApp: app.own,
       connected: Boolean(tok && tok.access_token),
       missingScopes: tok?.access_token ? wanted.filter((s) => !granted.includes(s)) : [],
     });
@@ -2002,9 +2057,10 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && pathname === '/api/tiktok/auth') {
     try {
-      const redirectUri = process.env.TIKTOK_REDIRECT_URI || `http://127.0.0.1:${PORT}/api/tiktok/callback`;
+      const app = channels.tiktokApp(tiktokChannel);
+      const redirectUri = app.redirectUri || process.env.TIKTOK_REDIRECT_URI || `http://127.0.0.1:${PORT}/api/tiktok/callback`;
       const state = crypto.randomBytes(12).toString('hex');
-      const authUrl = getTikTokAuthUrl(redirectUri, state, { tokenFile: channels.credentials(tiktokChannel).tiktokTokenFile });
+      const authUrl = getTikTokAuthUrl(redirectUri, state, { tokenFile: channels.credentials(tiktokChannel).tiktokTokenFile, app });
       res.writeHead(302, { Location: authUrl });
       return res.end();
     } catch (err) {
@@ -2064,8 +2120,9 @@ const server = http.createServer(async (req, res) => {
   res.end('Not found');
 });
 
-server.listen(PORT, '127.0.0.1', () => {
+server.listen(PORT, STUDIO_HOST, () => {
   console.log(`WE, HUMANITY Studio listening on http://127.0.0.1:${PORT}`);
+  if (STUDIO_HOST !== '127.0.0.1') console.log(`On your phone (same network): ${lanUrls().join(' or ') || 'no network address found'}  (access code in Studio's phone button)`);
   if (PERFORMANCE_AUTO) {
     setTimeout(collectPerformance, 2 * 60 * 1000).unref();
     setInterval(collectPerformance, 60 * 60 * 1000).unref();

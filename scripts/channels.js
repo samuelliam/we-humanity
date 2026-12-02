@@ -142,7 +142,24 @@ function credentials(id, {env = process.env, secretsFile = SECRETS_FILE, root = 
   return {channel: id, instagram, tiktokTokenFile: tiktokTokenFile(id, root)};
 }
 
+/**
+ * The TikTok developer app an account signs in through: its own (saved by the wizard) or, by default,
+ * WE, HUMANITY's from .env. Several accounts may share one app; each still has its own sign-in.
+ */
+function tiktokApp(id, {env = process.env, secretsFile = SECRETS_FILE} = {}) {
+  const own = id === DEFAULT_CHANNEL ? null : readSecrets(secretsFile)[id]?.tiktokApp;
+  if (own?.clientKey && own?.clientSecret) return {own: true, clientKey: own.clientKey, clientSecret: own.clientSecret, redirectUri: own.redirectUri || ''};
+  return {own: false, clientKey: env.TIKTOK_CLIENT_KEY || '', clientSecret: env.TIKTOK_CLIENT_SECRET || '', redirectUri: env.TIKTOK_REDIRECT_URI || ''};
+}
+
+/** The app a saved sign-in came from, by its client key (for refreshing its token). */
+function tiktokAppByKey(clientKey, {env = process.env, secretsFile = SECRETS_FILE} = {}) {
+  if (!clientKey || clientKey === env.TIKTOK_CLIENT_KEY) return tiktokApp(DEFAULT_CHANNEL, {env, secretsFile});
+  const match = Object.values(readSecrets(secretsFile)).find((s) => s?.tiktokApp?.clientKey === clientKey);
+  return match ? {own: true, ...match.tiktokApp} : tiktokApp(DEFAULT_CHANNEL, {env, secretsFile});
+}
+
 /** The last 4 characters, for showing that a secret is set without showing it. */
 const masked = (secret) => (secret ? `••••${String(secret).slice(-4)}` : '');
 
-module.exports = {CHANNELS_DIR, DEFAULT_CHANNEL, ID, SECRETS_FILE, validateProfile, getChannel, listChannels, channelOf, promptText, promptProfile, readSecrets, saveSecrets, credentials, tiktokTokenFile, masked};
+module.exports = {CHANNELS_DIR, DEFAULT_CHANNEL, ID, SECRETS_FILE, validateProfile, getChannel, listChannels, channelOf, promptText, promptProfile, readSecrets, saveSecrets, credentials, tiktokTokenFile, tiktokApp, tiktokAppByKey, masked};

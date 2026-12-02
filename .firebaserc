@@ -1,5 +1,17 @@
 {
   "projects": {
     "default": "bywehumanity"
+  },
+  "targets": {
+    "bywehumanity": {
+      "hosting": {
+        "wehumanity": [
+          "bywehumanity"
+        ],
+        "tinyrobotnews": [
+          "tinyrobotnews"
+        ]
+      }
+    }
   }
 }

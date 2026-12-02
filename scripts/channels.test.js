@@ -69,3 +69,17 @@ test('secrets are stored per account, readable only by this user, and never borr
   assert.strictEqual(masked('tok-food-1234'), '••••1234');
   assert.strictEqual(masked(''), '');
 });
+
+test("an account can sign in through its own TikTok app, or share WE, HUMANITY's", () => {
+  const {tiktokApp, tiktokAppByKey} = require('./channels');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiktok-app-'));
+  const file = path.join(dir, '.channel-secrets.json');
+  const env = {TIKTOK_CLIENT_KEY: 'whkey', TIKTOK_CLIENT_SECRET: 'whsecret', TIKTOK_REDIRECT_URI: 'https://wh/cb'};
+  assert.deepStrictEqual(tiktokApp('foodlore', {env, secretsFile: file}), {own: false, clientKey: 'whkey', clientSecret: 'whsecret', redirectUri: 'https://wh/cb'});
+  saveSecrets('foodlore', {tiktokApp: {clientKey: 'flkey', clientSecret: 'flsecret', redirectUri: 'https://fl/cb'}}, file);
+  assert.deepStrictEqual(tiktokApp('foodlore', {env, secretsFile: file}), {own: true, clientKey: 'flkey', clientSecret: 'flsecret', redirectUri: 'https://fl/cb'});
+  assert.strictEqual(tiktokApp('wehumanity', {env, secretsFile: file}).clientKey, 'whkey');
+  assert.strictEqual(tiktokAppByKey('flkey', {env, secretsFile: file}).clientSecret, 'flsecret', 'a token refreshes through the app it came from');
+  assert.strictEqual(tiktokAppByKey('whkey', {env, secretsFile: file}).clientSecret, 'whsecret');
+  assert.strictEqual(tiktokAppByKey(undefined, {env, secretsFile: file}).clientKey, 'whkey', 'older sign-ins without a key are WE, HUMANITY\'s');
+});

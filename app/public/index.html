@@ -23,6 +23,7 @@
           <select id="channel-select" aria-label="Account"></select>
         </label>
         <a id="connect-tiktok-btn" class="btn btn-secondary" href="/api/tiktok/auth" hidden>Connect TikTok</a>
+        <button type="button" id="phone-btn" class="btn btn-secondary" hidden>Phone</button>
         <button type="button" id="refresh-btn" class="btn btn-secondary">Refresh</button>
       </div>
     </header>
@@ -449,6 +450,15 @@
           <button type="button" class="btn btn-secondary" id="wz-tt-check">Check connection</button>
         </div>
         <p class="wizard-result" id="wz-tt-result" role="status"></p>
+        <details class="wizard-details" id="wz-tt-app">
+          <summary>Use this account's own TikTok app (optional)</summary>
+          <p>By default the account signs in through WE, HUMANITY's TikTok app. If you made a separate app for it in the TikTok developer portal, enter its keys here <strong>before</strong> connecting.</p>
+          <label class="control-field"><span>Client key</span><input id="wz-tt-key" autocomplete="off" maxlength="64"></label>
+          <label class="control-field"><span>Client secret</span><input id="wz-tt-secret" type="password" autocomplete="off"></label>
+          <label class="control-field"><span>Redirect address (as registered in the app)</span><input id="wz-tt-redirect" placeholder="https://youraccount.web.app/callback.html"></label>
+          <div class="wizard-actions"><button type="button" class="btn btn-secondary" id="wz-tt-app-save">Save app keys</button></div>
+          <p class="wizard-result" id="wz-tt-app-result" role="status"></p>
+        </details>
       </section>
 
       <section class="wizard-step" data-step="5">
@@ -509,6 +519,16 @@
           <button type="button" class="btn btn-primary" id="brand-save">Save brand guide</button>
         </div>
       </footer>
+    </div>
+  </dialog>
+
+  <dialog class="account-wizard" id="phone-dialog" aria-labelledby="phone-title">
+    <div class="wizard-shell">
+      <header class="wizard-head">
+        <h2 id="phone-title">Open Studio on your phone</h2>
+        <button type="button" class="btn btn-secondary" id="phone-close">Close</button>
+      </header>
+      <div id="phone-body" class="logo-body"></div>
     </div>
   </dialog>
 

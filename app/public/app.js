@@ -525,6 +525,8 @@ function renderStoryList() {
       selectedStoryId = story.storyId;
       renderStoryList();
       renderSelectedStory();
+      // On a phone the story sits below the list: jump to it.
+      if (window.matchMedia('(max-width: 900px)').matches) previewContainerEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     li.appendChild(btn);
     storyListEl.appendChild(li);
@@ -1618,7 +1620,7 @@ function showWizardStep(step) {
   wz('wizard-next').hidden = step === 6;
   wz('wizard-next').disabled = step <= 2;
   wizardMessage('');
-  if (step === 4) wz('wz-tt-connect').href = `/api/tiktok/auth?channel=${encodeURIComponent(wizard.profile.id)}`;
+  if (step === 4) { wz('wz-tt-connect').href = `/api/tiktok/auth?channel=${encodeURIComponent(wizard.profile.id)}`; loadTikTokApp(); }
   if (step === 3) loadWizardInstagram();
   if (step === 6) renderWizardSummary();
 }
@@ -2060,6 +2062,32 @@ wz('wz-ig-test').addEventListener('click', async () => {
   }
 });
 
+async function loadTikTokApp() {
+  try {
+    const app = await wizardFetch(`/api/channels/${encodeURIComponent(wizard.profile.id)}/tiktok-app`);
+    wz('wz-tt-key').value = app.clientKey || '';
+    wz('wz-tt-secret').value = '';
+    wz('wz-tt-secret').placeholder = app.secret ? `Saved (${app.secret}); paste only to replace` : '';
+    wz('wz-tt-redirect').value = app.redirectUri || '';
+    wz('wz-tt-app').open = app.own;
+    wz('wz-tt-app-result').textContent = app.own ? 'Using this account\'s own TikTok app.' : 'Using WE, HUMANITY\'s TikTok app.';
+  } catch { /* shown when saved */ }
+}
+
+wz('wz-tt-app-save').addEventListener('click', async () => {
+  const result = wz('wz-tt-app-result');
+  result.classList.remove('is-error');
+  try {
+    const app = await wizardFetch(`/api/channels/${encodeURIComponent(wizard.profile.id)}/tiktok-app`, { method: 'POST', body: JSON.stringify({ clientKey: wz('wz-tt-key').value, clientSecret: wz('wz-tt-secret').value, redirectUri: wz('wz-tt-redirect').value }) });
+    wz('wz-tt-secret').value = '';
+    wz('wz-tt-secret').placeholder = `Saved (${app.secret}); paste only to replace`;
+    result.textContent = 'Saved. Now use Connect TikTok: it signs in through this app.';
+  } catch (err) {
+    result.textContent = err.message;
+    result.classList.add('is-error');
+  }
+});
+
 wz('wz-tt-check').addEventListener('click', async () => {
   try {
     const status = await wizardFetch(`/api/tiktok/status?channel=${encodeURIComponent(wizard.profile.id)}`);
@@ -2097,6 +2125,33 @@ wz('wz-switch').addEventListener('click', async () => {
   wizardEl.close();
   await loadChannels();
 });
+
+// ---- Open Studio on your phone (the button shows only on the Mac)
+const phoneBtn = document.getElementById('phone-btn');
+const phoneDialog = document.getElementById('phone-dialog');
+fetch('/api/phone-access').then((r) => (r.ok ? r.json() : null)).then((info) => {
+  if (!info) return;
+  phoneBtn.hidden = false;
+  phoneBtn.addEventListener('click', () => {
+    const body = document.getElementById('phone-body');
+    const p = (html) => { const el = document.createElement('p'); el.innerHTML = html; return el; };
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    if (!info.enabled) {
+      body.replaceChildren(
+        p('Studio only accepts this Mac right now. To open it on your phone, add this line to <code>.env</code> and restart Studio:'),
+        p('<code>STUDIO_HOST=0.0.0.0</code>'),
+        p('Then connect the Mac and the phone to the same network (for example the iPhone\'s Personal Hotspot).'));
+    } else {
+      body.replaceChildren(
+        p('Connect this Mac and your phone to the same network (for example the iPhone\'s Personal Hotspot), then open on the phone:'),
+        ...(info.urls.length ? info.urls.map((u) => p(`<strong class="phone-url">${esc(u)}</strong>`)) : [p('No network address found. Is the Mac connected to Wi-Fi or the hotspot?')]),
+        p(`Access code (asked once per phone): <strong class="phone-code">${esc(info.code)}</strong>`),
+        p('If macOS asks whether node may accept incoming connections, choose Allow. The address can change when you switch networks; this window shows the current one.'));
+    }
+    phoneDialog.showModal();
+  });
+}).catch(() => undefined);
+document.getElementById('phone-close').addEventListener('click', () => phoneDialog.close());
 
 runPipelineBtn.addEventListener('click', triggerPipeline);
 refreshBtn.addEventListener('click', loadAll);
